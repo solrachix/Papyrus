@@ -14,6 +14,7 @@ import {
 } from "./annotationDeletion";
 import { resolvePageTapChromeVisibility } from "./mobileChromeInteraction";
 import { shouldShowDefineSelection } from "./nativePdfViewerMode";
+import { ANNOTATION_COLORS } from "./annotationColors";
 import { getDedicatedAndroidPdfEngineId } from "./DedicatedAndroidPdfViewer";
 import {
   resolveNativePdfPageChange,
@@ -376,6 +377,8 @@ export default function DedicatedIosPdfViewer({
         defineSelectionMode={defineSelectionMode}
         annotateLabel={t.annotate}
         annotationHighlightLabel={t.annotationHighlight}
+        annotationHighlightColors={ANNOTATION_COLORS}
+        annotationHighlightColorLabels={[t.colorYellow, t.colorPink, t.colorBlue, t.colorGreen, t.colorPurple]}
         annotationUnderlineLabel={t.annotationUnderline}
         annotationStrikeoutLabel={t.annotationStrikeout}
         annotationSquigglyLabel={t.annotationSquiggly}

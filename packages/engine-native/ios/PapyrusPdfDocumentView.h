@@ -31,6 +31,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSString *defineSelectionMode;
 @property (nonatomic, copy) NSString *annotateLabel;
 @property (nonatomic, copy) NSString *annotationHighlightLabel;
+// Highlight colours offered in the selection menu (hex), with their spoken names.
+@property (nonatomic, copy, nullable) NSArray<NSString *> *annotationHighlightColors;
+@property (nonatomic, copy, nullable) NSArray<NSString *> *annotationHighlightColorLabels;
 @property (nonatomic, copy) NSString *annotationUnderlineLabel;
 @property (nonatomic, copy) NSString *annotationStrikeoutLabel;
 @property (nonatomic, copy) NSString *annotationSquigglyLabel;

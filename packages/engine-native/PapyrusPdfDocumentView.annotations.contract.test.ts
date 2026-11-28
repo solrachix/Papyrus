@@ -130,7 +130,8 @@ describe("Papyrus iOS PDF annotation bridge", () => {
   });
 
   it("builds annotations from current selection line bounds and emits intent to JS", () => {
-    const create = method("- (void)emitAnnotationFromCurrentSelectionWithType:");
+    const create = method("- (void)emitAnnotationFromCurrentSelectionWithType:(NSString *)type color:");
+    expect(create).toContain('color.length > 0 ? color');
     expect(create).toContain("self.pdfView.currentSelection");
     expect(create).toContain("selection.selectionsByLine");
     expect(create).toContain("PapyrusNormalizedSelectionRect");
@@ -311,7 +312,11 @@ describe("Papyrus iOS PDF annotation bridge", () => {
     expect(menu.indexOf("rootActions addObject:defineAction")).toBeLessThan(
       menu.indexOf("addObjectsFromArray:remainingSystemActions")
     );
-    expect(menu).toContain("rootActions addObject:highlightAction");
+    expect(menu).toContain("rootActions addObject:highlightColorsMenu ?: highlightAction");
+    const colors = method("- (nullable UIMenu *)highlightColorsMenu");
+    expect(colors).toContain("self.annotationHighlightColors");
+    expect(colors).toContain('emitAnnotationFromCurrentSelectionWithType:@"highlight" color:colorHex');
+    expect(colors).toContain("UIMenuElementSizeSmall");
     expect(menu).toContain("children:@[underlineAction, strikeoutAction");
     expect(menu).toContain("rootMenu.preferredElementSize = UIMenuElementSizeMedium");
     expect(menu.match(/PapyrusLocalizedSelectionActions\(suggestedActions/g)).toHaveLength(1);

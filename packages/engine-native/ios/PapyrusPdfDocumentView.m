@@ -341,6 +341,7 @@ static NSString *PapyrusHexColorFromUIColor(UIColor *color, CGFloat *opacity) {
 - (NSArray<PDFAnnotation *> *)createPdfAnnotationsForPapyrusAnnotation:(NSDictionary *)annotation;
 - (NSString *)annotationSignature:(NSDictionary *)annotation;
 - (void)emitAnnotationFromCurrentSelectionWithType:(NSString *)type;
+- (void)emitAnnotationFromCurrentSelectionWithType:(NSString *)type color:(nullable NSString *)color;
 - (void)presentAnnotationEditMenuForId:(NSString *)annotationId atPoint:(CGPoint)point;
 - (void)emitAnnotationDeleteWithId:(NSString *)annotationId;
 - (void)emitCommentAtPage:(PDFPage *)page pageIndex:(NSInteger)pageIndex normalizedPoint:(CGPoint)point;
@@ -1441,6 +1442,10 @@ static NSString *PapyrusHexColorFromUIColor(UIColor *color, CGFloat *opacity) {
 }
 
 - (void)emitAnnotationFromCurrentSelectionWithType:(NSString *)type {
+  [self emitAnnotationFromCurrentSelectionWithType:type color:nil];
+}
+
+- (void)emitAnnotationFromCurrentSelectionWithType:(NSString *)type color:(NSString *)color {
   if (!self.onAnnotationCreated) return;
   PDFSelection *selection = self.pdfView.currentSelection;
   NSString *text = selection.string ?: @"";
@@ -1494,7 +1499,7 @@ static NSString *PapyrusHexColorFromUIColor(UIColor *color, CGFloat *opacity) {
     @"type" : type,
     @"rect" : annotationRect,
     @"rects" : rects,
-    @"color" : self.annotationColor ?: @"#fbbf24",
+    @"color" : color.length > 0 ? color : (self.annotationColor ?: @"#fbbf24"),
     @"opacity" : @(opacity),
     @"content" : text,
     @"createdAt" : @((long long)([[NSDate date] timeIntervalSince1970] * 1000.0))
@@ -2009,7 +2014,8 @@ static NSString *PapyrusHexColorFromUIColor(UIColor *color, CGFloat *opacity) {
                 handler:^(__kindof UIAction *action) {
       [weakSelf emitAnnotationFromCurrentSelectionWithType:@"comment"];
     }];
-    [rootActions addObject:highlightAction];
+    UIMenu *highlightColorsMenu = [self highlightColorsMenu];
+    [rootActions addObject:highlightColorsMenu ?: highlightAction];
     UIMenu *annotationMenu = [UIMenu menuWithTitle:self.annotateLabel
                                          children:@[underlineAction, strikeoutAction,
                                                     squigglyAction, noteAction]];
@@ -2028,6 +2034,44 @@ static NSString *PapyrusHexColorFromUIColor(UIColor *color, CGFloat *opacity) {
     rootMenu.preferredElementSize = UIMenuElementSizeMedium;
   }
   return rootMenu;
+}
+
+// The highlight entry opens a row of colour swatches, so the reader picks
+// the colour while selecting (as the Android/EPUB selection menu does).
+- (nullable UIMenu *)highlightColorsMenu {
+  NSArray<NSString *> *colors = self.annotationHighlightColors;
+  if (colors.count == 0) return nil;
+  NSArray<NSString *> *labels = self.annotationHighlightColorLabels;
+  NSMutableArray<UIMenuElement *> *swatches = [NSMutableArray array];
+  __weak typeof(self) weakSelf = self;
+  [colors enumerateObjectsUsingBlock:^(NSString *hex, NSUInteger index, BOOL *stop) {
+    if (![hex isKindOfClass:NSString.class] || hex.length == 0) return;
+    UIColor *swatchColor = PapyrusAnnotationColor(hex, 1.0);
+    UIImage *swatch = [[UIImage systemImageNamed:@"circle.fill"]
+        imageWithTintColor:swatchColor renderingMode:UIImageRenderingModeAlwaysOriginal];
+    NSString *name = index < labels.count && [labels[index] isKindOfClass:NSString.class]
+        ? labels[index] : hex;
+    NSString *colorHex = [hex copy];
+    UIAction *action = [UIAction actionWithTitle:name
+                                           image:swatch
+                                      identifier:[NSString stringWithFormat:
+                                                     @"com.papyrus.annotation.highlight.%lu",
+                                                     (unsigned long)index]
+                                         handler:^(__kindof UIAction *a) {
+      [weakSelf emitAnnotationFromCurrentSelectionWithType:@"highlight" color:colorHex];
+    }];
+    [swatches addObject:action];
+  }];
+  if (swatches.count == 0) return nil;
+  UIMenu *menu = [UIMenu menuWithTitle:self.annotationHighlightLabel
+                                 image:[UIImage systemImageNamed:@"highlighter"]
+                            identifier:@"com.papyrus.annotation.highlight-colors"
+                               options:0
+                              children:swatches];
+  if (@available(iOS 16.0, *)) {
+    menu.preferredElementSize = UIMenuElementSizeSmall;
+  }
+  return menu;
 }
 
 - (BOOL)isSingleWordSelection:(NSString *)text {
