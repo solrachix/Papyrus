@@ -383,6 +383,9 @@ export type PapyrusPdfViewerViewProps = ViewProps & {
   defineSelectionMode?: "selection" | "single-word";
   annotateLabel?: string;
   annotationHighlightLabel?: string;
+  /** iOS PDF: highlight colours (hex) offered in the selection menu. */
+  annotationHighlightColors?: readonly string[];
+  annotationHighlightColorLabels?: readonly string[];
   annotationUnderlineLabel?: string;
   annotationStrikeoutLabel?: string;
   annotationSquigglyLabel?: string;
