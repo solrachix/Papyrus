@@ -28,7 +28,8 @@ describe('EPUB reader recovery contracts', () => {
   for(const runtime of [source,bundled]) {
    expect(runtime).toContain("selectionDocument.addEventListener('selectionchange', handleSelectionChange)");
    expect(runtime).toContain("contents.cfiFromRange(range)");
-   expect(runtime).toContain("if (text) reportSelection()");
+   expect(runtime).toContain("selectionTimer = setTimeout(reportSelection, 90)");
+   expect(runtime).toContain("if (flushPendingSelection) flushPendingSelection();");
    expect(runtime).toContain("if (selectionTimer !== null) clearTimeout(selectionTimer)");
    expect(runtime).toContain("PapyrusEpubReader.install(contents");
   }

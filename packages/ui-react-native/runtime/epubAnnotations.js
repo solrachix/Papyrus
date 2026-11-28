@@ -118,13 +118,44 @@
     try { var range = contents.range(anchor.cfiRange); if (range && range.toString() === anchor.quote) return range; } catch (_) {}
     return recoverRange(contents.document,anchor);
   }
+  // Context around a boundary, read from the neighbouring text nodes only.
+  // Same text as Range#toString() over body, without copying the whole
+  // section on every selectionchange (a long chapter froze iOS WKWebView).
+  function nodeAfterBoundary(root, container, offset) {
+    if (container.nodeType !== 3 && offset < container.childNodes.length) return container.childNodes[offset];
+    var node = container;
+    while (node && node !== root && !node.nextSibling) node = node.parentNode;
+    return !node || node === root ? null : node.nextSibling;
+  }
+  function textBefore(root, container, offset, limit) {
+    var doc = root.ownerDocument, walker = doc.createTreeWalker(root, 4), text = '', node;
+    if (container.nodeType === 3) { text = container.data.slice(0, offset); walker.currentNode = container; }
+    else {
+      var next = nodeAfterBoundary(root, container, offset);
+      if (next) walker.currentNode = next;
+      else { walker.currentNode = root; node = walker.lastChild(); while (node && walker.lastChild()) node = walker.currentNode; if (node) { text = node.data; walker.currentNode = node; } }
+    }
+    while (text.length < limit && (node = walker.previousNode())) text = node.data + text;
+    return text.slice(-limit);
+  }
+  function textAfter(root, container, offset, limit) {
+    var doc = root.ownerDocument, walker = doc.createTreeWalker(root, 4), text = '', node;
+    if (container.nodeType === 3) { text = container.data.slice(offset); walker.currentNode = container; }
+    else {
+      var next = nodeAfterBoundary(root, container, offset);
+      if (!next) return '';
+      if (next.nodeType === 3) text = next.data;
+      walker.currentNode = next;
+    }
+    while (text.length < limit && (node = walker.nextNode())) text += node.data;
+    return text.slice(0, limit);
+  }
   function selection(contents, cfiRange, href, documentId) {
     var range;
     try { range = contents.range(cfiRange); } catch (_) { return null; }
     if (!range || !range.toString()) return null;
-    var before = contents.document.createRange(); before.selectNodeContents(contents.document.body); before.setEnd(range.startContainer,range.startOffset);
-    var after = contents.document.createRange(); after.selectNodeContents(contents.document.body); after.setStart(range.endContainer,range.endOffset);
-    var anchor = {version:1,kind:'epub-cfi',cfiRange:cfiRange,href:href,spineIndex:contents.sectionIndex,documentId:documentId,quote:range.toString(),prefix:before.toString().slice(-48),suffix:after.toString().slice(0,48)};
+    var body = contents.document.body;
+    var anchor = {version:1,kind:'epub-cfi',cfiRange:cfiRange,href:href,spineIndex:contents.sectionIndex,documentId:documentId,quote:range.toString(),prefix:textBefore(body,range.startContainer,range.startOffset,48),suffix:textAfter(body,range.endContainer,range.endOffset,48)};
     return validAnchor(anchor) ? anchor : null;
   }
   // Ink eraser hit test: rendered stroke polylines (body coordinates) keyed by
