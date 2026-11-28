@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-11-28
+
+### Fixed
+
+- iOS PDF: the reader's actions (Define, Highlight with its colours and text marks, Note) are part of PDFKit's own selection menu (a `PDFView` subclass building the menu), so selecting text shows the passage and the menu at once. "Select All", which hung long documents, is no longer offered.
+- iOS PDF: tapping a mark no longer presents a native edit menu when the host handles the tap, so the host's sheet opens.
+- PDF (iOS and Android): a highlight fill never covers the text it marks (capped at 0.4 opacity, whatever opacity it was saved with).
+- EPUB: building a selection's context no longer copies the whole chapter on every selection change, and the report to the host is coalesced; long chapters stopped freezing the selection.
+
+### Added
+
+- iOS PDF: `annotationHighlightColors` / `annotationHighlightColorLabels` on the native PDF view; `ui-react-native` passes the five annotation colours.
+
+### Published packages
+
+| Package | Version |
+| --- | --- |
+| `@papyrus-sdk/engine-native` | `0.2.28` |
+| `@papyrus-sdk/ui-react-native` | `0.2.48` (peer on `engine-native` 0.2.28) |
+
 ## 2026-11-27
 
 ### Fixed
