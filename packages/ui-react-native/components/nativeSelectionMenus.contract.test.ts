@@ -27,9 +27,10 @@ describe('one native text-selection menu per renderer',()=>{
   expect(s).toContain('textView.getTextMetricsParams().equals(params)');
   expect(read(ui+'NativeTextDocumentViewer.tsx')).toContain('copy: t.copy');
  });
- it('PDF iOS selects a visible word on long press using public PDFKit API',()=>{
+ it('PDF iOS leaves selection to PDFKit and adds its actions to PDFKit menu',()=>{
   const s=read(native+'ios/PapyrusPdfDocumentView.m');
-  expect(s).toContain('handleDocumentLongPress:');
-  expect(s).toContain('setCurrentSelection:selection animate:NO');
+  expect(s).not.toContain('handleDocumentLongPress:');
+  expect(s).toContain('@interface PapyrusPdfKitView : PDFView');
+  expect(s).toContain('buildPapyrusSelectionMenuWithBuilder:builder');
  });
 });

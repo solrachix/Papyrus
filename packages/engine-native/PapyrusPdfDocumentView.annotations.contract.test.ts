@@ -298,30 +298,29 @@ describe("Papyrus iOS PDF annotation bridge", () => {
     expect(source).not.toContain("writeToFile:");
   });
 
-  it("promotes Highlight to the root menu while preserving the system Copy action", () => {
+  it("puts the Papyrus actions into PDFKit's own selection menu", () => {
+    const elements = method("- (NSArray<UIMenuElement *> *)papyrusSelectionMenuElements {");
+    const build = method("- (void)buildPapyrusSelectionMenuWithBuilder:(id<UIMenuBuilder>)builder {");
     const menu = method("- (nullable UIMenu *)editMenuInteraction:");
-    const attempt = method("- (void)attemptSelectionEditMenuForSignature:");
-    expect(menu).toContain("suggestedActions");
-    expect(menu).toContain("self.onDefineSelection");
-    expect(menu).toContain("self.defineSelectionMode");
-    expect(menu).toContain("isSingleWordSelection");
-    expect(menu).toContain("self.onAnnotationCreated");
-    expect(menu.indexOf("action == @selector(copy:)")).toBeLessThan(
-      menu.indexOf("rootActions addObject:defineAction")
-    );
-    expect(menu.indexOf("rootActions addObject:defineAction")).toBeLessThan(
-      menu.indexOf("addObjectsFromArray:remainingSystemActions")
-    );
-    expect(menu).toContain("rootActions addObject:highlightColorsMenu ?: highlightAction");
-    const colors = method("- (nullable UIMenu *)highlightColorsMenu");
-    expect(colors).toContain("self.annotationHighlightColors");
-    expect(colors).toContain('emitAnnotationFromCurrentSelectionWithType:@"highlight" color:colorHex');
-    expect(colors).toContain("UIMenuElementSizeSmall");
-    expect(menu).toContain("children:@[underlineAction, strikeoutAction");
-    expect(menu).toContain("rootMenu.preferredElementSize = UIMenuElementSizeMedium");
-    expect(menu.match(/PapyrusLocalizedSelectionActions\(suggestedActions/g)).toHaveLength(1);
-    expect(menu).not.toContain("copyAction");
-    expect(menu).toContain("UIMenu menuWithTitle:self.annotateLabel");
+    expect(source).toContain("@interface PapyrusPdfKitView : PDFView");
+    expect(source).toContain("[[PapyrusPdfKitView alloc] initWithFrame:CGRectZero]");
+    expect(source).toContain("pdfKitView.papyrusOwner = self;");
+    const kitView = source.slice(source.indexOf("@implementation PapyrusPdfKitView"));
+    expect(kitView).toContain("- (void)buildMenuWithBuilder:(id<UIMenuBuilder>)builder");
+    expect(kitView).toContain("[super buildMenuWithBuilder:builder];");
+    expect(kitView).toContain("buildPapyrusSelectionMenuWithBuilder:builder");
+    expect(kitView).toContain("if (action == @selector(selectAll:)) return NO;");
+    expect(build).toContain("insertChildMenu:papyrusMenu atStartOfMenuForIdentifier:UIMenuStandardEdit");
+    expect(build).toContain("UIMenuOptionsDisplayInline");
+    expect(build).toContain("PapyrusWithoutSystemHighlight(children)");
+    expect(build).toContain("removeMenuForIdentifier:UIMenuLookup");
+    expect(elements).toContain("self.onDefineSelection");
+    expect(elements).toContain("self.defineSelectionMode");
+    expect(elements).toContain("isSingleWordSelection");
+    expect(elements).toContain("self.onAnnotationCreated");
+    expect(elements).toContain("elements addObject:highlightColorsMenu ?: highlightAction");
+    expect(elements).toContain("children:@[underlineAction, strikeoutAction");
+    expect(elements).toContain("UIMenu menuWithTitle:self.annotateLabel");
     for (const title of [
       "annotationHighlightLabel",
       "annotationUnderlineLabel",
@@ -329,10 +328,25 @@ describe("Papyrus iOS PDF annotation bridge", () => {
       "annotationSquigglyLabel",
       "annotationNoteLabel",
     ]) {
-      expect(menu).toContain(`self.${title}`);
+      expect(elements).toContain(`self.${title}`);
     }
-    expect(attempt).toContain("self.onDefineSelection");
-    expect(attempt).toContain("self.onAnnotationCreated");
+    const colors = method("- (nullable UIMenu *)highlightColorsMenu");
+    expect(colors).toContain("self.annotationHighlightColors");
+    expect(colors).toContain('emitAnnotationFromCurrentSelectionWithType:@"highlight" color:colorHex');
+    expect(colors).toContain("UIMenuElementSizeSmall");
+    // The contextual (annotation delete) menu still reuses the same actions.
+    expect(menu.indexOf("action == @selector(copy:)")).toBeLessThan(
+      menu.indexOf("addObjectsFromArray:[self papyrusSelectionMenuElements]")
+    );
+    expect(menu.match(/PapyrusLocalizedSelectionActions\(suggestedActions/g)).toHaveLength(1);
+  });
+
+  it("no longer runs a selection gesture or menu parallel to PDFKit's", () => {
+    expect(source).not.toContain("UILongPressGestureRecognizer");
+    expect(source).not.toContain("handleDocumentLongPress");
+    expect(source).not.toContain("scheduleSelectionEditMenuForSignature");
+    expect(source).not.toContain("hasActiveGestureInView");
+    expect(source).not.toContain("selectWordAtViewPoint");
   });
 
   it("routes annotation taps and comment-tool taps without generic tap events", () => {
