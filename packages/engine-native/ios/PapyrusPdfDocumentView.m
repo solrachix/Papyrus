@@ -1996,12 +1996,26 @@ static NSArray<UIMenuElement *> *PapyrusWithoutSystemHighlight(NSArray<UIMenuEle
                 handler:^(__kindof UIAction *action) {
       [weakSelf emitAnnotationFromCurrentSelectionWithType:@"comment"];
     }];
-    UIMenu *highlightColorsMenu = [self highlightColorsMenu];
-    [elements addObject:highlightColorsMenu ?: highlightAction];
-    UIMenu *annotationMenu = [UIMenu menuWithTitle:self.annotateLabel
-                                         children:@[underlineAction, strikeoutAction,
-                                                    squigglyAction, noteAction]];
-    [elements addObject:annotationMenu];
+    // Destacar › opens the colours (a dot and its name each) and, below
+    // them, the other text marks; the note stays one tap away.
+    NSArray<UIMenuElement *> *colorActions = [self highlightColorActions];
+    UIMenu *colorsSection = [UIMenu menuWithTitle:@""
+                                            image:nil
+                                       identifier:@"com.papyrus.annotation.highlight-colors"
+                                          options:UIMenuOptionsDisplayInline
+                                         children:colorActions.count > 0 ? colorActions : @[highlightAction]];
+    UIMenu *stylesSection = [UIMenu menuWithTitle:@""
+                                            image:nil
+                                       identifier:@"com.papyrus.annotation.text-marks"
+                                          options:UIMenuOptionsDisplayInline
+                                         children:@[underlineAction, strikeoutAction, squigglyAction]];
+    UIMenu *highlightMenu = [UIMenu menuWithTitle:self.annotationHighlightLabel
+                                            image:[UIImage systemImageNamed:@"highlighter"]
+                                       identifier:@"com.papyrus.annotation.highlight-menu"
+                                          options:0
+                                         children:@[colorsSection, stylesSection]];
+    [elements addObject:highlightMenu];
+    [elements addObject:noteAction];
   }
   return elements;
 }
@@ -2025,11 +2039,11 @@ static NSArray<UIMenuElement *> *PapyrusWithoutSystemHighlight(NSArray<UIMenuEle
   [builder insertChildMenu:papyrusMenu atStartOfMenuForIdentifier:UIMenuStandardEdit];
 }
 
-// The highlight entry opens a row of colour swatches, so the reader picks
-// the colour while selecting (as the Android/EPUB selection menu does).
-- (nullable UIMenu *)highlightColorsMenu {
+// One action per highlight colour, a tinted dot and its name, so the reader
+// picks the colour while selecting (as the Android/EPUB selection menu does).
+- (NSArray<UIMenuElement *> *)highlightColorActions {
   NSArray<NSString *> *colors = self.annotationHighlightColors;
-  if (colors.count == 0) return nil;
+  if (colors.count == 0) return @[];
   NSArray<NSString *> *labels = self.annotationHighlightColorLabels;
   NSMutableArray<UIMenuElement *> *swatches = [NSMutableArray array];
   __weak typeof(self) weakSelf = self;
@@ -2051,16 +2065,7 @@ static NSArray<UIMenuElement *> *PapyrusWithoutSystemHighlight(NSArray<UIMenuEle
     }];
     [swatches addObject:action];
   }];
-  if (swatches.count == 0) return nil;
-  UIMenu *menu = [UIMenu menuWithTitle:self.annotationHighlightLabel
-                                 image:[UIImage systemImageNamed:@"highlighter"]
-                            identifier:@"com.papyrus.annotation.highlight-colors"
-                               options:0
-                              children:swatches];
-  if (@available(iOS 16.0, *)) {
-    menu.preferredElementSize = UIMenuElementSizeSmall;
-  }
-  return menu;
+  return swatches;
 }
 
 - (BOOL)isSingleWordSelection:(NSString *)text {

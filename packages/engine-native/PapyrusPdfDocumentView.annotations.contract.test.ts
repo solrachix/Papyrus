@@ -318,9 +318,11 @@ describe("Papyrus iOS PDF annotation bridge", () => {
     expect(elements).toContain("self.defineSelectionMode");
     expect(elements).toContain("isSingleWordSelection");
     expect(elements).toContain("self.onAnnotationCreated");
-    expect(elements).toContain("elements addObject:highlightColorsMenu ?: highlightAction");
-    expect(elements).toContain("children:@[underlineAction, strikeoutAction");
-    expect(elements).toContain("UIMenu menuWithTitle:self.annotateLabel");
+    expect(elements).toContain("UIMenu menuWithTitle:self.annotationHighlightLabel");
+    expect(elements).toContain("children:@[colorsSection, stylesSection]");
+    expect(elements).toContain("children:@[underlineAction, strikeoutAction, squigglyAction]");
+    expect(elements).toContain("colorActions.count > 0 ? colorActions : @[highlightAction]");
+    expect(elements).toContain("[elements addObject:noteAction];");
     for (const title of [
       "annotationHighlightLabel",
       "annotationUnderlineLabel",
@@ -330,10 +332,10 @@ describe("Papyrus iOS PDF annotation bridge", () => {
     ]) {
       expect(elements).toContain(`self.${title}`);
     }
-    const colors = method("- (nullable UIMenu *)highlightColorsMenu");
+    const colors = method("- (NSArray<UIMenuElement *> *)highlightColorActions {");
     expect(colors).toContain("self.annotationHighlightColors");
     expect(colors).toContain('emitAnnotationFromCurrentSelectionWithType:@"highlight" color:colorHex');
-    expect(colors).toContain("UIMenuElementSizeSmall");
+    expect(colors).toContain('systemImageNamed:@"circle.fill"');
     // The contextual (annotation delete) menu still reuses the same actions.
     expect(menu.indexOf("action == @selector(copy:)")).toBeLessThan(
       menu.indexOf("addObjectsFromArray:[self papyrusSelectionMenuElements]")
