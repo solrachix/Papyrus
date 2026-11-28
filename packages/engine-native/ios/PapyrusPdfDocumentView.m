@@ -1371,6 +1371,9 @@ static NSArray<UIMenuElement *> *PapyrusWithoutSystemHighlight(NSArray<UIMenuEle
   CGFloat opacity = [annotation[@"opacity"] respondsToSelector:@selector(doubleValue)]
       ? [annotation[@"opacity"] doubleValue] : defaultOpacity;
   if (!isfinite(opacity)) opacity = 1.0;
+  // A highlight fills over the text: never opaque, whatever opacity it was
+  // saved with (marks made after using the pen kept its 1.0).
+  if ([type isEqualToString:@"highlight"]) opacity = MIN(opacity, 0.4);
   NSString *hexColor = [annotation[@"color"] isKindOfClass:NSString.class]
       ? annotation[@"color"] : self.annotationColor;
   UIColor *color = PapyrusAnnotationColor(hexColor, opacity);
