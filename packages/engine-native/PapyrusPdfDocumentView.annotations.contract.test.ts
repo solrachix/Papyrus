@@ -343,6 +343,11 @@ describe("Papyrus iOS PDF annotation bridge", () => {
     expect(menu.match(/PapyrusLocalizedSelectionActions\(suggestedActions/g)).toHaveLength(1);
   });
 
+  it("leaves a tapped mark to the host instead of presenting a second native menu", () => {
+    const tap = method("- (void)handleDocumentTap:");
+    expect(tap).toContain("if (!self.onAnnotationTap && !papyrusAnnotation[@\"noteContent\"]");
+  });
+
   it("no longer runs a selection gesture or menu parallel to PDFKit's", () => {
     expect(source).not.toContain("UILongPressGestureRecognizer");
     expect(source).not.toContain("handleDocumentLongPress");

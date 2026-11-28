@@ -2322,7 +2322,10 @@ static NSArray<UIMenuElement *> *PapyrusWithoutSystemHighlight(NSArray<UIMenuEle
     }
     NSString *annotationType = [papyrusAnnotation[@"type"] isKindOfClass:NSString.class]
         ? papyrusAnnotation[@"type"] : @"";
-    if (!papyrusAnnotation[@"noteContent"] && ![annotationType isEqualToString:@"comment"] &&
+    // The host opens its own sheet for the tapped mark; a second, native
+    // edit menu presented at the same moment made iOS show neither.
+    if (!self.onAnnotationTap && !papyrusAnnotation[@"noteContent"] &&
+        ![annotationType isEqualToString:@"comment"] &&
         ![annotationType isEqualToString:@"text"]) {
       [self presentAnnotationEditMenuForId:annotationId atPoint:viewPoint];
     }
