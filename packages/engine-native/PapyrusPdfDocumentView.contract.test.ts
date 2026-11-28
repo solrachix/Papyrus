@@ -127,12 +127,10 @@ describe("PapyrusPdfDocumentView native text selection and search highlights", (
     expect(body).toContain('@"rects" : rects');
   });
 
-  it("selects a whole PDFKit word on double tap", () => {
+  it("leaves double-tap word selection to PDFKit", () => {
     const body = methodBody("handleDocumentDoubleTap:");
-
-    expect(body).toContain("selectWordAtViewPoint:");
-    expect(methodBody("selectWordAtViewPoint:")).toContain("selectionForWordAtPoint:");
-    expect(methodBody("selectWordAtViewPoint:")).toContain("setCurrentSelection:selection animate:NO");
+    expect(body).not.toContain("setCurrentSelection");
+    expect(body).not.toContain("selectionForWordAtPoint");
   });
 
   it("clears native selection after a tap outside it without treating React state as a command", () => {
@@ -155,15 +153,6 @@ describe("PapyrusPdfDocumentView native text selection and search highlights", (
 
   it("adds Define to the iOS edit menu while preserving PDFKit actions", () => {
     const selectionBody = methodBody("emitCurrentSelectionIfNeeded");
-    const scheduleBody = bodyAfterSignature(
-      "scheduleSelectionEditMenuForSignature:(NSString *)signature {"
-    );
-    const attemptBody = bodyAfterSignature(
-      "attemptSelectionEditMenuForSignature:(NSString *)signature generation:(NSUInteger)generation"
-    );
-    const activeGestureBody = bodyAfterSignature(
-      "hasActiveGestureInView:(UIView *)view"
-    );
     const menuBody = bodyAfterSignature(
       "menuForConfiguration:(UIEditMenuConfiguration *)configuration"
     );
@@ -174,25 +163,17 @@ describe("PapyrusPdfDocumentView native text selection and search highlights", (
     expect(source).toContain("addInteraction:_editMenuInteraction");
     expect(source).toContain("presentEditMenuWithConfiguration:");
     expect(source).toContain("@available(iOS 16.0, *)");
-    expect(source).toContain(
-      "[UIEditMenuConfiguration configurationWithIdentifier:signature sourcePoint:sourcePoint]"
-    );
     expect(source).not.toContain("initWithIdentifier:signature sourcePoint:");
     expect(source).toContain(
       "[(NSString *)configuration.identifier isEqualToString:self.contextualAnnotationMenuConfigurationId]"
     );
-    expect(selectionBody).toContain("scheduleSelectionEditMenuForSignature:");
-    expect(scheduleBody).toContain("attemptSelectionEditMenuForSignature:");
-    expect(attemptBody).toContain("hasActiveGestureInView:self.pdfView");
-    expect(attemptBody).toContain("dispatch_after");
-    expect(activeGestureBody).toContain("UIGestureRecognizerStateBegan");
-    expect(activeGestureBody).toContain("UIGestureRecognizerStateChanged");
     expect(menuBody).toContain("suggestedActions");
-    expect(menuBody).toContain("self.defineLabel");
-    expect(menuBody).toContain("self.onDefineSelection");
+    expect(selectionBody).not.toContain("scheduleSelectionEditMenuForSignature:");
+    expect(source).toContain("self.defineLabel");
+    expect(source).toContain("self.onDefineSelection");
     expect(menuBody).toContain("rootActions");
     expect(menuBody).toContain("UIMenuElementSizeMedium");
-    expect(menuBody).toContain('identifier:@"com.papyrus.annotation.highlight"');
+    expect(source).toContain('identifier:@"com.papyrus.annotation.highlight"');
     expect(header).toContain("RCTBubblingEventBlock onDefineSelection");
     expect(header).toContain("NSString *defineLabel");
     expect(engineIndex).toContain("onDefineSelection?:");

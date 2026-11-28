@@ -284,6 +284,44 @@ static NSString *PapyrusHexColorFromUIColor(UIColor *color, CGFloat *opacity) {
 }
 @end
 
+
+// Drops PDFKit's built-in highlight item (no public identifier) from a menu
+// tree, keeping Papyrus's own actions.
+static NSArray<UIMenuElement *> *PapyrusWithoutSystemHighlight(NSArray<UIMenuElement *> *children) API_AVAILABLE(ios(16.0)) {
+  NSMutableArray<UIMenuElement *> *kept = [NSMutableArray arrayWithCapacity:children.count];
+  for (UIMenuElement *element in children) {
+    if ([element isKindOfClass:UIMenu.class]) {
+      UIMenu *menu = (UIMenu *)element;
+      if ([menu.identifier hasPrefix:@"com.papyrus."]) { [kept addObject:menu]; continue; }
+      NSArray<UIMenuElement *> *inner = PapyrusWithoutSystemHighlight(menu.children);
+      if (inner.count > 0) [kept addObject:[menu menuByReplacingChildren:inner]];
+      continue;
+    }
+    if ([element isKindOfClass:UICommand.class]) {
+      NSString *selectorName = NSStringFromSelector(((UICommand *)element).action).lowercaseString;
+      if ([selectorName containsString:@"highlight"]) continue;
+    }
+    if ([element isKindOfClass:UIAction.class]) {
+      NSString *identifier = ((UIAction *)element).identifier ?: @"";
+      if (![identifier hasPrefix:@"com.papyrus."] &&
+          [identifier.lowercaseString containsString:@"highlight"]) continue;
+    }
+    [kept addObject:element];
+  }
+  return kept;
+}
+
+@class PapyrusPdfDocumentView;
+
+// PDFKit owns text selection and its edit menu. Since iOS 16 a separate
+// UIEditMenuInteraction on a PDFView fights PDFKit's own menu (the system
+// "Copy | Select All" shows first, ours much later), so the reader's actions
+// are inserted into PDFKit's menu through buildMenu, as Readium's PDF
+// navigator does.
+@interface PapyrusPdfKitView : PDFView
+@property (nonatomic, weak, nullable) PapyrusPdfDocumentView *papyrusOwner;
+@end
+
 @interface PapyrusPdfDocumentView () <UIEditMenuInteractionDelegate,
                                       PDFPageOverlayViewProvider,
                                       PKCanvasViewDelegate,
@@ -304,7 +342,6 @@ static NSString *PapyrusHexColorFromUIColor(UIColor *color, CGFloat *opacity) {
 @property (nonatomic, weak) UIScrollView *observedScrollView;
 @property (nonatomic, strong) UITapGestureRecognizer *tapRecognizer;
 @property (nonatomic, strong) UITapGestureRecognizer *doubleTapRecognizer;
-@property (nonatomic, strong) UILongPressGestureRecognizer *longPressRecognizer;
 @property (nonatomic, assign) CGSize lastLayoutSize;
 @property (nonatomic, assign) NSInteger lastEmittedPage;
 @property (nonatomic, assign) CGFloat lastEmittedZoom;
@@ -317,15 +354,13 @@ static NSString *PapyrusHexColorFromUIColor(UIColor *color, CGFloat *opacity) {
 @property (nonatomic, copy) NSString *lastSelectionSignature;
 @property (nonatomic, assign) NSInteger lastSelectionPageIndex;
 @property (nonatomic, assign) BOOL lastSelectionWasActive;
-@property (nonatomic, assign) NSUInteger selectionMenuGeneration;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, PapyrusPdfPageInkCanvasView *> *inkCanvasesByPageIndex;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSString *> *inkAnnotationSignaturesByPageIndex;
 @property (nonatomic, weak) PapyrusPdfPageInkCanvasView *activeInkCanvas;
 @property (nonatomic, strong) PKToolPicker *activeInkToolPicker;
 @property (nonatomic, copy) NSString *lastAppliedInkToolConfiguration;
-- (void)scheduleSelectionEditMenuForSignature:(NSString *)signature;
-- (void)attemptSelectionEditMenuForSignature:(NSString *)signature generation:(NSUInteger)generation;
-- (BOOL)hasActiveGestureInView:(UIView *)view;
+- (NSArray<UIMenuElement *> *)papyrusSelectionMenuElements API_AVAILABLE(ios(16.0));
+- (void)buildPapyrusSelectionMenuWithBuilder:(id<UIMenuBuilder>)builder API_AVAILABLE(ios(16.0));
 - (void)emitDefineSelection;
 - (BOOL)isSingleWordSelection:(NSString *)text;
 - (void)rebuildSearchHighlights;
@@ -368,7 +403,6 @@ static NSString *PapyrusHexColorFromUIColor(UIColor *color, CGFloat *opacity) {
   [[NSNotificationCenter defaultCenter] removeObserver:self];
   self.tapRecognizer.delegate = nil;
   self.doubleTapRecognizer.delegate = nil;
-  self.longPressRecognizer.delegate = nil;
   [self clearPapyrusAnnotationsForDocument:self.pdfView.document];
 }
 
@@ -412,7 +446,9 @@ static NSString *PapyrusHexColorFromUIColor(UIColor *color, CGFloat *opacity) {
   self.clipsToBounds = YES;
   self.backgroundColor = UIColor.whiteColor;
 
-  _pdfView = [[PDFView alloc] initWithFrame:CGRectZero];
+  PapyrusPdfKitView *pdfKitView = [[PapyrusPdfKitView alloc] initWithFrame:CGRectZero];
+  pdfKitView.papyrusOwner = self;
+  _pdfView = pdfKitView;
   _pdfView.displayBox = kPDFDisplayBoxCropBox;
   _pdfView.displayDirection = kPDFDisplayDirectionVertical;
   _pdfView.displayMode = kPDFDisplaySinglePageContinuous;
@@ -446,12 +482,6 @@ static NSString *PapyrusHexColorFromUIColor(UIColor *color, CGFloat *opacity) {
   _doubleTapRecognizer.delaysTouchesBegan = NO;
   [_pdfView addGestureRecognizer:_doubleTapRecognizer];
   [_tapRecognizer requireGestureRecognizerToFail:_doubleTapRecognizer];
-  _longPressRecognizer = [[UILongPressGestureRecognizer alloc]
-      initWithTarget:self action:@selector(handleDocumentLongPress:)];
-  _longPressRecognizer.delegate = self;
-  _longPressRecognizer.cancelsTouchesInView = NO;
-  [_pdfView addGestureRecognizer:_longPressRecognizer];
-  [_tapRecognizer requireGestureRecognizerToFail:_longPressRecognizer];
 
   NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
   [center addObserver:self
@@ -1341,6 +1371,9 @@ static NSString *PapyrusHexColorFromUIColor(UIColor *color, CGFloat *opacity) {
   CGFloat opacity = [annotation[@"opacity"] respondsToSelector:@selector(doubleValue)]
       ? [annotation[@"opacity"] doubleValue] : defaultOpacity;
   if (!isfinite(opacity)) opacity = 1.0;
+  // A highlight fills over the text: never opaque, whatever opacity it was
+  // saved with (marks made after using the pen kept its 1.0).
+  if ([type isEqualToString:@"highlight"]) opacity = MIN(opacity, 0.4);
   NSString *hexColor = [annotation[@"color"] isKindOfClass:NSString.class]
       ? annotation[@"color"] : self.annotationColor;
   UIColor *color = PapyrusAnnotationColor(hexColor, opacity);
@@ -1817,12 +1850,10 @@ static NSString *PapyrusHexColorFromUIColor(UIColor *color, CGFloat *opacity) {
   if (self.onTextSelected) {
     self.onTextSelected(@{@"text" : text, @"pageIndex" : @(pageIndex), @"rects" : rects});
   }
-  [self scheduleSelectionEditMenuForSignature:signature];
 }
 
 - (void)emitSelectionClearedIfNeeded {
   if (!self.lastSelectionWasActive) return;
-  self.selectionMenuGeneration += 1;
   if (@available(iOS 16.0, *)) {
     [self.editMenuInteraction dismissMenu];
   }
@@ -1833,56 +1864,6 @@ static NSString *PapyrusHexColorFromUIColor(UIColor *color, CGFloat *opacity) {
   self.lastSelectionPageIndex = NSNotFound;
   if (self.onTextSelected) {
     self.onTextSelected(@{@"text" : @"", @"pageIndex" : @(pageIndex), @"rects" : @[]});
-  }
-}
-
-- (void)scheduleSelectionEditMenuForSignature:(NSString *)signature {
-  if (@available(iOS 16.0, *)) {
-    UIEditMenuInteraction *interaction = self.editMenuInteraction;
-    if (!interaction || signature.length == 0) return;
-
-    NSUInteger generation = ++self.selectionMenuGeneration;
-    __weak typeof(self) weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.22 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-      typeof(self) strongSelf = weakSelf;
-      [strongSelf attemptSelectionEditMenuForSignature:signature generation:generation];
-    });
-  }
-}
-
-- (void)attemptSelectionEditMenuForSignature:(NSString *)signature generation:(NSUInteger)generation {
-  if (@available(iOS 16.0, *)) {
-    if (generation != self.selectionMenuGeneration ||
-        ![signature isEqualToString:self.lastSelectionSignature]) {
-      return;
-    }
-
-    if ([self hasActiveGestureInView:self.pdfView]) {
-      __weak typeof(self) weakSelf = self;
-      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.10 * NSEC_PER_SEC)),
-                     dispatch_get_main_queue(), ^{
-        typeof(self) strongSelf = weakSelf;
-        [strongSelf attemptSelectionEditMenuForSignature:signature generation:generation];
-      });
-      return;
-    }
-
-    UIEditMenuInteraction *interaction = self.editMenuInteraction;
-    PDFSelection *selection = self.pdfView.currentSelection;
-    PDFPage *page = selection.pages.firstObject;
-    if (!interaction || !selection.string.length || !page ||
-        (!self.onDefineSelection && !self.onAnnotationCreated)) return;
-
-    CGRect selectionRect = [selection boundsForPage:page];
-    CGRect viewRect = [self.pdfView convertRect:selectionRect fromPage:page];
-    if (CGRectIsNull(viewRect) || CGRectIsEmpty(viewRect)) return;
-    self.contextualAnnotationMenuId = nil;
-    self.contextualAnnotationMenuConfigurationId = nil;
-    CGPoint sourcePoint = CGPointMake(CGRectGetMidX(viewRect), CGRectGetMidY(viewRect));
-    UIEditMenuConfiguration *configuration =
-        [UIEditMenuConfiguration configurationWithIdentifier:signature sourcePoint:sourcePoint];
-    [interaction presentEditMenuWithConfiguration:configuration];
   }
 }
 
@@ -1910,20 +1891,6 @@ static NSString *PapyrusHexColorFromUIColor(UIColor *color, CGFloat *opacity) {
     [self.editMenuInteraction dismissMenu];
   }
   if (self.onAnnotationDeselected) self.onAnnotationDeselected(@{});
-}
-
-- (BOOL)hasActiveGestureInView:(UIView *)view {
-  for (UIGestureRecognizer *recognizer in view.gestureRecognizers) {
-    if (recognizer.state == UIGestureRecognizerStateBegan ||
-        recognizer.state == UIGestureRecognizerStateChanged) {
-      return YES;
-    }
-  }
-
-  for (UIView *subview in view.subviews) {
-    if ([self hasActiveGestureInView:subview]) return YES;
-  }
-  return NO;
 }
 
 - (nullable UIMenu *)editMenuInteraction:(UIEditMenuInteraction *)interaction
@@ -1960,6 +1927,24 @@ static NSString *PapyrusHexColorFromUIColor(UIColor *color, CGFloat *opacity) {
     }
   }
 
+  [rootActions addObjectsFromArray:[self papyrusSelectionMenuElements]];
+
+  NSMutableArray<UIMenuElement *> *remainingSystemActions = [NSMutableArray array];
+  for (UIMenuElement *element in localizedSystemActions) {
+    if (element != nativeCopyAction) [remainingSystemActions addObject:element];
+  }
+  [rootActions addObjectsFromArray:remainingSystemActions];
+
+  UIMenu *rootMenu = [UIMenu menuWithChildren:rootActions];
+  if (@available(iOS 16.0, *)) {
+    // UIKit may still choose a platform-specific layout for edit menus.
+    rootMenu.preferredElementSize = UIMenuElementSizeMedium;
+  }
+  return rootMenu;
+}
+
+- (NSArray<UIMenuElement *> *)papyrusSelectionMenuElements {
+  NSMutableArray<UIMenuElement *> *elements = [NSMutableArray array];
   if (self.onDefineSelection && self.defineLabel.length > 0 &&
       self.pdfView.currentSelection.string.length > 0 &&
       (![self.defineSelectionMode isEqualToString:@"single-word"] ||
@@ -1972,7 +1957,7 @@ static NSString *PapyrusHexColorFromUIColor(UIColor *color, CGFloat *opacity) {
                 handler:^(__kindof UIAction *action) {
       [weakSelf emitDefineSelection];
     }];
-    [rootActions addObject:defineAction];
+    [elements addObject:defineAction];
   }
 
   UIAction *highlightAction = nil;
@@ -2014,33 +1999,54 @@ static NSString *PapyrusHexColorFromUIColor(UIColor *color, CGFloat *opacity) {
                 handler:^(__kindof UIAction *action) {
       [weakSelf emitAnnotationFromCurrentSelectionWithType:@"comment"];
     }];
-    UIMenu *highlightColorsMenu = [self highlightColorsMenu];
-    [rootActions addObject:highlightColorsMenu ?: highlightAction];
-    UIMenu *annotationMenu = [UIMenu menuWithTitle:self.annotateLabel
-                                         children:@[underlineAction, strikeoutAction,
-                                                    squigglyAction, noteAction]];
-    [rootActions addObject:annotationMenu];
+    // Destacar › opens the colours (a dot and its name each) and, below
+    // them, the other text marks; the note stays one tap away.
+    NSArray<UIMenuElement *> *colorActions = [self highlightColorActions];
+    UIMenu *colorsSection = [UIMenu menuWithTitle:@""
+                                            image:nil
+                                       identifier:@"com.papyrus.annotation.highlight-colors"
+                                          options:UIMenuOptionsDisplayInline
+                                         children:colorActions.count > 0 ? colorActions : @[highlightAction]];
+    UIMenu *stylesSection = [UIMenu menuWithTitle:@""
+                                            image:nil
+                                       identifier:@"com.papyrus.annotation.text-marks"
+                                          options:UIMenuOptionsDisplayInline
+                                         children:@[underlineAction, strikeoutAction, squigglyAction]];
+    UIMenu *highlightMenu = [UIMenu menuWithTitle:self.annotationHighlightLabel
+                                            image:[UIImage systemImageNamed:@"highlighter"]
+                                       identifier:@"com.papyrus.annotation.highlight-menu"
+                                          options:0
+                                         children:@[colorsSection, stylesSection]];
+    [elements addObject:highlightMenu];
+    [elements addObject:noteAction];
   }
-
-  NSMutableArray<UIMenuElement *> *remainingSystemActions = [NSMutableArray array];
-  for (UIMenuElement *element in localizedSystemActions) {
-    if (element != nativeCopyAction) [remainingSystemActions addObject:element];
-  }
-  [rootActions addObjectsFromArray:remainingSystemActions];
-
-  UIMenu *rootMenu = [UIMenu menuWithChildren:rootActions];
-  if (@available(iOS 16.0, *)) {
-    // UIKit may still choose a platform-specific layout for edit menus.
-    rootMenu.preferredElementSize = UIMenuElementSizeMedium;
-  }
-  return rootMenu;
+  return elements;
 }
 
-// The highlight entry opens a row of colour swatches, so the reader picks
-// the colour while selecting (as the Android/EPUB selection menu does).
-- (nullable UIMenu *)highlightColorsMenu {
+// Called by PapyrusPdfKitView while PDFKit builds its text-selection menu.
+- (void)buildPapyrusSelectionMenuWithBuilder:(id<UIMenuBuilder>)builder {
+  if (!self.pdfView.currentSelection.string.length) return;
+  NSArray<UIMenuElement *> *elements = [self papyrusSelectionMenuElements];
+  if (elements.count == 0) return;
+  // PDFKit's own "Highlight" does nothing for the app and duplicates ours;
+  // "Look Up" duplicates Define.
+  if (self.onDefineSelection) [builder removeMenuForIdentifier:UIMenuLookup];
+  [builder replaceChildrenOfMenuForIdentifier:UIMenuRoot fromChildrenBlock:^NSArray<UIMenuElement *> *(NSArray<UIMenuElement *> *children) {
+    return PapyrusWithoutSystemHighlight(children);
+  }];
+  UIMenu *papyrusMenu = [UIMenu menuWithTitle:@""
+                                        image:nil
+                                   identifier:@"com.papyrus.selection"
+                                      options:UIMenuOptionsDisplayInline
+                                     children:elements];
+  [builder insertChildMenu:papyrusMenu atStartOfMenuForIdentifier:UIMenuStandardEdit];
+}
+
+// One action per highlight colour, a tinted dot and its name, so the reader
+// picks the colour while selecting (as the Android/EPUB selection menu does).
+- (NSArray<UIMenuElement *> *)highlightColorActions {
   NSArray<NSString *> *colors = self.annotationHighlightColors;
-  if (colors.count == 0) return nil;
+  if (colors.count == 0) return @[];
   NSArray<NSString *> *labels = self.annotationHighlightColorLabels;
   NSMutableArray<UIMenuElement *> *swatches = [NSMutableArray array];
   __weak typeof(self) weakSelf = self;
@@ -2062,16 +2068,7 @@ static NSString *PapyrusHexColorFromUIColor(UIColor *color, CGFloat *opacity) {
     }];
     [swatches addObject:action];
   }];
-  if (swatches.count == 0) return nil;
-  UIMenu *menu = [UIMenu menuWithTitle:self.annotationHighlightLabel
-                                 image:[UIImage systemImageNamed:@"highlighter"]
-                            identifier:@"com.papyrus.annotation.highlight-colors"
-                               options:0
-                              children:swatches];
-  if (@available(iOS 16.0, *)) {
-    menu.preferredElementSize = UIMenuElementSizeSmall;
-  }
-  return menu;
+  return swatches;
 }
 
 - (BOOL)isSingleWordSelection:(NSString *)text {
@@ -2328,7 +2325,10 @@ static NSString *PapyrusHexColorFromUIColor(UIColor *color, CGFloat *opacity) {
     }
     NSString *annotationType = [papyrusAnnotation[@"type"] isKindOfClass:NSString.class]
         ? papyrusAnnotation[@"type"] : @"";
-    if (!papyrusAnnotation[@"noteContent"] && ![annotationType isEqualToString:@"comment"] &&
+    // The host opens its own sheet for the tapped mark; a second, native
+    // edit menu presented at the same moment made iOS show neither.
+    if (!self.onAnnotationTap && !papyrusAnnotation[@"noteContent"] &&
+        ![annotationType isEqualToString:@"comment"] &&
         ![annotationType isEqualToString:@"text"]) {
       [self presentAnnotationEditMenuForId:annotationId atPoint:viewPoint];
     }
@@ -2360,33 +2360,8 @@ static NSString *PapyrusHexColorFromUIColor(UIColor *color, CGFloat *opacity) {
 }
 
 - (void)handleDocumentDoubleTap:(UITapGestureRecognizer *)recognizer {
-  if (recognizer.state != UIGestureRecognizerStateEnded) return;
-  if ([self.activeTool isEqualToString:@"ink"]) return;
-  PDFDocument *document = self.pdfView.document;
-  if (!document) return;
-
-  [self selectWordAtViewPoint:[recognizer locationInView:self.pdfView]];
-}
-
-- (void)handleDocumentLongPress:(UILongPressGestureRecognizer *)recognizer {
-  if (recognizer.state != UIGestureRecognizerStateBegan ||
-      [self.activeTool isEqualToString:@"ink"]) return;
-  CGPoint point = [recognizer locationInView:self.pdfView];
-  // Existing native handles must retain ownership of an extension gesture.
-  if ([self selectionContainsViewPoint:point]) return;
-  [self selectWordAtViewPoint:point];
-}
-
-- (void)selectWordAtViewPoint:(CGPoint)viewPoint {
-  PDFPage *page = [self.pdfView pageForPoint:viewPoint nearest:NO];
-  if (!page) return;
-  PDFSelection *selection = [page selectionForWordAtPoint:
-      [self.pdfView convertPoint:viewPoint toPage:page]];
-  if (!selection.string.length) return;
-  [self.pdfView becomeFirstResponder];
-  selection.color = [UIColor.systemBlueColor colorWithAlphaComponent:0.30];
-  [self.pdfView setCurrentSelection:selection animate:NO];
-  [self emitCurrentSelectionIfNeeded];
+  // Only makes the single tap wait for a possible double tap: PDFKit selects
+  // the word itself and shows its edit menu with the Papyrus actions.
 }
 
 - (BOOL)selectionContainsViewPoint:(CGPoint)viewPoint {
@@ -2409,6 +2384,24 @@ static NSString *PapyrusHexColorFromUIColor(UIColor *color, CGFloat *opacity) {
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer
     shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer {
   return YES;
+}
+
+@end
+
+@implementation PapyrusPdfKitView
+
+- (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
+  // Selecting every page of a long PDF hangs PDFKit (1,400 pages froze the
+  // reader); the reader has no use for it.
+  if (action == @selector(selectAll:)) return NO;
+  return [super canPerformAction:action withSender:sender];
+}
+
+- (void)buildMenuWithBuilder:(id<UIMenuBuilder>)builder {
+  [super buildMenuWithBuilder:builder];
+  if (@available(iOS 16.0, *)) {
+    [self.papyrusOwner buildPapyrusSelectionMenuWithBuilder:builder];
+  }
 }
 
 @end

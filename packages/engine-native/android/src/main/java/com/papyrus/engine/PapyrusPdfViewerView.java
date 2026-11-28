@@ -84,6 +84,8 @@ public class PapyrusPdfViewerView extends View {
   private String annotationColor = "#111827";
   private float inkStrokeWidth = 0.006f;
   private float annotationOpacity = 0.85f;
+  /** The most a highlight fill covers the text it marks. */
+  static final float HIGHLIGHT_MAX_OPACITY = 0.4f;
   private float zoom = 1.0f;
   private String viewMode = "continuous";
   private float offsetX = 0f;
@@ -2146,6 +2148,10 @@ public class PapyrusPdfViewerView extends View {
           for(float x=rLeft+3;x<=rRight;x+=3)wave.lineTo(x,rBottom-2+(((int)((x-rLeft)/3))%2==0?-2:2));
           canvas.drawPath(wave,overlayPaint);overlayPaint.setStyle(Paint.Style.FILL);
         } else if ("highlight".equals(annotation.markupStyle)) {
+          // A fill over the text: never opaque, whatever opacity the mark was
+          // saved with (marks made after using the pen kept its 1.0).
+          int fillAlpha = Math.round(Math.min(annotation.opacity, HIGHLIGHT_MAX_OPACITY) * 255);
+          overlayPaint.setColor(Color.argb(fillAlpha, Color.red(color), Color.green(color), Color.blue(color)));
           canvas.drawRect(rLeft, rTop, rRight, rBottom, overlayPaint);
         }
       }
