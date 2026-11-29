@@ -76,10 +76,115 @@ final class PapyrusNativeTextModel {
     if ((charset == StandardCharsets.UTF_16LE || charset == StandardCharsets.UTF_16BE) && (bytes.length - offset) % 2 != 0) {
       throw new IllegalArgumentException("Incomplete UTF-16 code unit");
     }
+    try {
+      return decodeStrict(bytes, offset, charset);
+    } catch (CharacterCodingException utf8Error) {
+      if (charset != StandardCharsets.UTF_8 || offset != 0) throw utf8Error;
+      String legacy = decodeLegacy(bytes);
+      if (legacy == null) throw utf8Error;
+      return legacy;
+    }
+  }
+
+  private static final java.util.Set<String> CJK_ENCODINGS = new java.util.HashSet<>(java.util.Arrays.asList(
+    "GB18030", "Big5", "Shift_JIS", "EUC-JP", "EUC-KR"));
+  private static final java.util.Set<String> LATIN_ENCODINGS = new java.util.HashSet<>(java.util.Arrays.asList(
+    "ISO-8859-1", "windows-1252"));
+  private static final int MIN_DETECTION_CONFIDENCE = 10;
+  private static final int DETECTION_SAMPLE_BYTES = 64 * 1024;
+
+  /**
+   * Text that is not UTF-8 and has no BOM (old Chinese, Japanese, Korean or
+   * Windows TXT files). The platform's ICU detector picks the encoding; Latin
+   * encodings are refused when the bytes look like double-byte CJK, and GB18030
+   * is the fallback when no detector is available. Returns null when nothing fits.
+   */
+  static String decodeLegacy(byte[] bytes) {
+    boolean cjkPairs = looksLikeDoubleByteCjk(bytes);
+    for (String name : detectEncodings(bytes)) {
+      try {
+        if (CJK_ENCODINGS.contains(name)) return decodeStrict(bytes, 0, Charset.forName(name));
+        if (LATIN_ENCODINGS.contains(name) && !cjkPairs) {
+          try {
+            return decodeStrict(bytes, 0, Charset.forName("windows-1252"));
+          } catch (CharacterCodingException undefinedInWindows1252) {
+            return decodeStrict(bytes, 0, StandardCharsets.ISO_8859_1);
+          }
+        }
+      } catch (CharacterCodingException | IllegalArgumentException ignored) {
+        // Try the next candidate.
+      }
+    }
+    if (!cjkPairs) return null;
+    try {
+      return decodeStrict(bytes, 0, Charset.forName("GB18030"));
+    } catch (CharacterCodingException | IllegalArgumentException gbError) {
+      return null;
+    }
+  }
+
+  /**
+   * Encoding names from ICU's CharsetDetector, most confident first. Loaded by
+   * reflection: android.icu exists from API 24, and plain JVM tests use ICU4J
+   * (same API). Empty when neither is available.
+   */
+  static List<String> detectEncodings(byte[] bytes) {
+    List<String> names = new ArrayList<>();
+    byte[] sample = bytes.length > DETECTION_SAMPLE_BYTES ? java.util.Arrays.copyOf(bytes, DETECTION_SAMPLE_BYTES) : bytes;
+    for (String className : new String[] {"android.icu.text.CharsetDetector", "com.ibm.icu.text.CharsetDetector"}) {
+      try {
+        Class<?> detectorClass = Class.forName(className);
+        Object detector = detectorClass.getConstructor().newInstance();
+        detectorClass.getMethod("setText", byte[].class).invoke(detector, (Object) sample);
+        Object[] matches = (Object[]) detectorClass.getMethod("detectAll").invoke(detector);
+        if (matches == null) return names;
+        List<String> found = new ArrayList<>();
+        for (Object match : matches) {
+          int confidence = (Integer) match.getClass().getMethod("getConfidence").invoke(match);
+          if (confidence < MIN_DETECTION_CONFIDENCE) continue;
+          found.add((String) match.getClass().getMethod("getName").invoke(match));
+        }
+        return found;
+      } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+        // Missing, or a "Stub!" android.jar class in JVM tests: try the next implementation.
+      }
+    }
+    return names;
+  }
+
+  private static String decodeStrict(byte[] bytes, int offset, Charset charset) throws CharacterCodingException {
     return charset.newDecoder()
       .onMalformedInput(CodingErrorAction.REPORT)
       .onUnmappableCharacter(CodingErrorAction.REPORT)
       .decode(ByteBuffer.wrap(bytes, offset, bytes.length - offset)).toString();
+  }
+
+  /**
+   * True when the non-ASCII bytes come almost only in high/high pairs, as in
+   * GBK/GB18030 Chinese text. Latin-1 text (single accented bytes between
+   * ASCII letters) does not qualify, so it keeps failing instead of turning
+   * into Chinese mojibake. Mirrors looksLikeDoubleByteCjk in nativeTextModel.ts.
+   */
+  static boolean looksLikeDoubleByteCjk(byte[] bytes) {
+    int highPairs = 0;
+    int other = 0;
+    int index = 0;
+    while (index < bytes.length) {
+      int lead = u(bytes[index]);
+      if (lead < 0x80) {
+        index += 1;
+        continue;
+      }
+      int trail = index + 1 < bytes.length ? u(bytes[index + 1]) : -1;
+      if (lead >= 0x81 && lead <= 0xfe && trail >= 0x81 && trail <= 0xfe) {
+        highPairs += 1;
+        index += 2;
+      } else {
+        other += 1;
+        index += trail >= 0x40 && trail <= 0x7e ? 2 : 1;
+      }
+    }
+    return highPairs > 0 && highPairs * 5 >= (highPairs + other) * 4;
   }
 
   static List<SearchMatch> search(String text, String query) {

@@ -40,4 +40,6 @@ dependencies {
     exclude group: 'com.android.support'
   }
   testImplementation 'junit:junit:4.13.2'
+  // CharsetDetector for the text decoder tests (android.icu is a stub in unit tests).
+  testImplementation 'com.ibm.icu:icu4j:75.1'
 }

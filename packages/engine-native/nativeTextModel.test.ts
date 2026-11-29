@@ -19,6 +19,16 @@ describe("nativeTextModel", () => {
     expect(decodeTextBytes(bytes(0xfe, 0xff, 0x00, 0x48, 0x00, 0xe9))).toBe("Hé");
   });
 
+  it("falls back to GB18030 for Chinese text without a BOM", () => {
+    const gbk = Uint8Array.from(Buffer.from("b5dad2bbd5c220c4e3bac3a3accac0bde7a1a30acbfdcbb5a3baa1b0b6c1cae9a1a3a1b1", "hex"));
+    expect(decodeTextBytes(gbk)).toBe("第一章 你好，世界。\n她说：“读书。”");
+  });
+
+  it("keeps rejecting Latin-1 text instead of reading it as Chinese", () => {
+    const latin1 = Uint8Array.from(Buffer.from("636166e920652061e7e36f", "hex"));
+    expect(() => decodeTextBytes(latin1)).toThrow(/encoding/i);
+  });
+
   it("rejects malformed encodings instead of silently replacing characters", () => {
     expect(() => decodeTextBytes(bytes(0xc3, 0x28))).toThrow(/encoding/i);
     expect(() => decodeTextBytes(bytes(0xff, 0xfe, 0x41))).toThrow(/encoding/i);
