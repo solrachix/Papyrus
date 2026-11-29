@@ -9,6 +9,21 @@ import java.util.List;
 import org.junit.Test;
 
 public final class PapyrusNativeTextModelTest {
+  private static byte[] hex(String value) {
+    byte[] out = new byte[value.length() / 2];
+    for (int i = 0; i < out.length; i++) out[i] = (byte) Integer.parseInt(value.substring(i * 2, i * 2 + 2), 16);
+    return out;
+  }
+
+  @Test public void fallsBackToGb18030ForChineseWithoutBom() throws Exception {
+    byte[] gbk = hex("b5dad2bbd5c220c4e3bac3a3accac0bde7a1a30acbfdcbb5a3baa1b0b6c1cae9a1a3a1b1");
+    assertEquals("第一章 你好，世界。\n她说：“读书。”", PapyrusNativeTextModel.decode(gbk));
+  }
+
+  @Test public void keepsRejectingLatin1Text() {
+    assertThrows(Exception.class, () -> PapyrusNativeTextModel.decode(hex("636166e920652061e7e36f")));
+  }
+
   @Test public void decodesUtf8BomAndUtf16() throws Exception {
     assertEquals("Olá", PapyrusNativeTextModel.decode(new byte[] {(byte) 0xef, (byte) 0xbb, (byte) 0xbf, 'O', 'l', (byte) 0xc3, (byte) 0xa1}));
     byte[] littleEndian = "A😀Z".getBytes(StandardCharsets.UTF_16LE);

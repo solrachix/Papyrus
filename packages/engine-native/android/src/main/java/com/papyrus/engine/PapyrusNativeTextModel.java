@@ -76,10 +76,52 @@ final class PapyrusNativeTextModel {
     if ((charset == StandardCharsets.UTF_16LE || charset == StandardCharsets.UTF_16BE) && (bytes.length - offset) % 2 != 0) {
       throw new IllegalArgumentException("Incomplete UTF-16 code unit");
     }
+    try {
+      return decodeStrict(bytes, offset, charset);
+    } catch (CharacterCodingException utf8Error) {
+      // Chinese TXT files are often GBK/GB18030 without a BOM.
+      if (charset != StandardCharsets.UTF_8 || offset != 0 || !looksLikeDoubleByteCjk(bytes)) throw utf8Error;
+      try {
+        return decodeStrict(bytes, 0, Charset.forName("GB18030"));
+      } catch (CharacterCodingException | IllegalArgumentException gbError) {
+        throw utf8Error;
+      }
+    }
+  }
+
+  private static String decodeStrict(byte[] bytes, int offset, Charset charset) throws CharacterCodingException {
     return charset.newDecoder()
       .onMalformedInput(CodingErrorAction.REPORT)
       .onUnmappableCharacter(CodingErrorAction.REPORT)
       .decode(ByteBuffer.wrap(bytes, offset, bytes.length - offset)).toString();
+  }
+
+  /**
+   * True when the non-ASCII bytes come almost only in high/high pairs, as in
+   * GBK/GB18030 Chinese text. Latin-1 text (single accented bytes between
+   * ASCII letters) does not qualify, so it keeps failing instead of turning
+   * into Chinese mojibake. Mirrors looksLikeDoubleByteCjk in nativeTextModel.ts.
+   */
+  static boolean looksLikeDoubleByteCjk(byte[] bytes) {
+    int highPairs = 0;
+    int other = 0;
+    int index = 0;
+    while (index < bytes.length) {
+      int lead = u(bytes[index]);
+      if (lead < 0x80) {
+        index += 1;
+        continue;
+      }
+      int trail = index + 1 < bytes.length ? u(bytes[index + 1]) : -1;
+      if (lead >= 0x81 && lead <= 0xfe && trail >= 0x81 && trail <= 0xfe) {
+        highPairs += 1;
+        index += 2;
+      } else {
+        other += 1;
+        index += trail >= 0x40 && trail <= 0x7e ? 2 : 1;
+      }
+    }
+    return highPairs > 0 && highPairs * 5 >= (highPairs + other) * 4;
   }
 
   static List<SearchMatch> search(String text, String query) {

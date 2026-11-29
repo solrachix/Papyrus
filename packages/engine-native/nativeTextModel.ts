@@ -14,6 +14,34 @@ const decodeWith = (bytes: Uint8Array, encoding: string): string => {
   }
 };
 
+/**
+ * True when the non-ASCII bytes come almost only in high/high pairs, as in
+ * GBK/GB18030 Chinese text. Latin-1 or Windows-1252 text (single accented
+ * bytes between ASCII letters) does not qualify, so it keeps failing instead
+ * of turning into Chinese mojibake.
+ */
+export const looksLikeDoubleByteCjk = (bytes: Uint8Array): boolean => {
+  let highPairs = 0;
+  let other = 0;
+  let index = 0;
+  while (index < bytes.length) {
+    const lead = bytes[index];
+    if (lead < 0x80) {
+      index += 1;
+      continue;
+    }
+    const trail = index + 1 < bytes.length ? bytes[index + 1] : -1;
+    if (lead >= 0x81 && lead <= 0xfe && trail >= 0x81 && trail <= 0xfe) {
+      highPairs += 1;
+      index += 2;
+    } else {
+      other += 1;
+      index += trail >= 0x40 && trail <= 0x7e ? 2 : 1;
+    }
+  }
+  return highPairs > 0 && highPairs * 5 >= (highPairs + other) * 4;
+};
+
 export const decodeTextBytes = (input: Uint8Array): string => {
   const bytes = input;
   if (
@@ -39,11 +67,19 @@ export const decodeTextBytes = (input: Uint8Array): string => {
     return decodeWith(swapped, "utf-16le");
   }
 
-  const utf8 = bytes.length >= 3 &&
-    bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf
-    ? bytes.subarray(3)
-    : bytes;
-  return decodeWith(utf8, "utf-8");
+  const hasUtf8Bom = bytes.length >= 3 &&
+    bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+  try {
+    return decodeWith(hasUtf8Bom ? bytes.subarray(3) : bytes, "utf-8");
+  } catch (utf8Error) {
+    // Chinese TXT files are often GBK/GB18030 without a BOM.
+    if (hasUtf8Bom || !looksLikeDoubleByteCjk(bytes)) throw utf8Error;
+    try {
+      return decodeWith(bytes, "gb18030");
+    } catch {
+      throw utf8Error;
+    }
+  }
 };
 
 const isMark = (value: string): boolean => /\p{M}/u.test(value);

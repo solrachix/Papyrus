@@ -59,6 +59,34 @@ static void PapyrusSyncOnMain(void (^block)(void)) {
 
 static void PapyrusCleanupComicSources(NSString *engineId);
 
+/// True when the non-ASCII bytes come almost only in high/high pairs, as in
+/// GBK/GB18030 Chinese text. Latin-1 text does not qualify, so it keeps
+/// failing instead of turning into Chinese mojibake. Mirrors
+/// looksLikeDoubleByteCjk in nativeTextModel.ts.
+static BOOL PapyrusLooksLikeDoubleByteCjk(NSData *data) {
+  const uint8_t *bytes = data.bytes;
+  NSUInteger length = data.length;
+  NSUInteger highPairs = 0;
+  NSUInteger other = 0;
+  NSUInteger index = 0;
+  while (index < length) {
+    uint8_t lead = bytes[index];
+    if (lead < 0x80) {
+      index += 1;
+      continue;
+    }
+    int trail = index + 1 < length ? bytes[index + 1] : -1;
+    if (lead >= 0x81 && lead <= 0xfe && trail >= 0x81 && trail <= 0xfe) {
+      highPairs += 1;
+      index += 2;
+    } else {
+      other += 1;
+      index += (trail >= 0x40 && trail <= 0x7e) ? 2 : 1;
+    }
+  }
+  return highPairs > 0 && highPairs * 5 >= (highPairs + other) * 4;
+}
+
 static NSString *PapyrusDecodeTextData(NSData *data, NSError **error) {
   if (data.length >= 4) {
     const uint8_t *bytes = data.bytes;
@@ -84,6 +112,11 @@ static NSString *PapyrusDecodeTextData(NSData *data, NSError **error) {
   }
   NSData *payload = offset ? [data subdataWithRange:NSMakeRange(offset, data.length - offset)] : data;
   NSString *text = [[NSString alloc] initWithData:payload encoding:encoding];
+  // Chinese TXT files are often GBK/GB18030 without a BOM.
+  if (!text && encoding == NSUTF8StringEncoding && offset == 0 && PapyrusLooksLikeDoubleByteCjk(data)) {
+    NSStringEncoding gb18030 = CFStringConvertEncodingToNSStringEncoding(kCFStringEncodingGB_18030_2000);
+    text = [[NSString alloc] initWithData:data encoding:gb18030];
+  }
   if (!text && error) {
     *error = [NSError errorWithDomain:@"PapyrusText" code:2 userInfo:@{NSLocalizedDescriptionKey: @"Invalid or unsupported text encoding"}];
   }
