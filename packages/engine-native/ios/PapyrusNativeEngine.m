@@ -87,6 +87,39 @@ static BOOL PapyrusLooksLikeDoubleByteCjk(NSData *data) {
   return highPairs > 0 && highPairs * 5 >= (highPairs + other) * 4;
 }
 
+/// Text that is not UTF-8 and has no BOM (old Chinese, Japanese, Korean or
+/// Windows TXT files): the system detector picks among these encodings only,
+/// without lossy conversion. Latin encodings are left out when the bytes look
+/// like double-byte CJK; GB18030 is the last resort. Mirrors decodeLegacy in
+/// PapyrusNativeTextModel.java.
+static NSString *PapyrusDecodeLegacyTextData(NSData *data) {
+  BOOL cjkPairs = PapyrusLooksLikeDoubleByteCjk(data);
+  NSStringEncoding gb18030 = CFStringConvertEncodingToNSStringEncoding(kCFStringEncodingGB_18030_2000);
+  NSMutableArray<NSNumber *> *candidates = [NSMutableArray arrayWithArray:@[
+    @(gb18030),
+    @(CFStringConvertEncodingToNSStringEncoding(kCFStringEncodingBig5)),
+    @(NSShiftJISStringEncoding),
+    @(NSJapaneseEUCStringEncoding),
+    @(CFStringConvertEncodingToNSStringEncoding(kCFStringEncodingEUC_KR)),
+  ]];
+  if (!cjkPairs) {
+    [candidates addObject:@(NSWindowsCP1252StringEncoding)];
+    [candidates addObject:@(NSISOLatin1StringEncoding)];
+  }
+  NSString *converted = nil;
+  BOOL lossy = NO;
+  NSStringEncoding detected = [NSString stringEncodingForData:data
+                                              encodingOptions:@{
+                                                NSStringEncodingDetectionSuggestedEncodingsKey: candidates,
+                                                NSStringEncodingDetectionUseOnlySuggestedEncodingsKey: @YES,
+                                                NSStringEncodingDetectionAllowLossyKey: @NO,
+                                              }
+                                             convertedString:&converted
+                                          usedLossyConversion:&lossy];
+  if (detected != 0 && converted && !lossy) return converted;
+  return cjkPairs ? [[NSString alloc] initWithData:data encoding:gb18030] : nil;
+}
+
 static NSString *PapyrusDecodeTextData(NSData *data, NSError **error) {
   if (data.length >= 4) {
     const uint8_t *bytes = data.bytes;
@@ -112,10 +145,8 @@ static NSString *PapyrusDecodeTextData(NSData *data, NSError **error) {
   }
   NSData *payload = offset ? [data subdataWithRange:NSMakeRange(offset, data.length - offset)] : data;
   NSString *text = [[NSString alloc] initWithData:payload encoding:encoding];
-  // Chinese TXT files are often GBK/GB18030 without a BOM.
-  if (!text && encoding == NSUTF8StringEncoding && offset == 0 && PapyrusLooksLikeDoubleByteCjk(data)) {
-    NSStringEncoding gb18030 = CFStringConvertEncodingToNSStringEncoding(kCFStringEncodingGB_18030_2000);
-    text = [[NSString alloc] initWithData:data encoding:gb18030];
+  if (!text && encoding == NSUTF8StringEncoding && offset == 0) {
+    text = PapyrusDecodeLegacyTextData(data);
   }
   if (!text && error) {
     *error = [NSError errorWithDomain:@"PapyrusText" code:2 userInfo:@{NSLocalizedDescriptionKey: @"Invalid or unsupported text encoding"}];

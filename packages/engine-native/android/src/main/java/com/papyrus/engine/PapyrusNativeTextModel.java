@@ -79,14 +79,77 @@ final class PapyrusNativeTextModel {
     try {
       return decodeStrict(bytes, offset, charset);
     } catch (CharacterCodingException utf8Error) {
-      // Chinese TXT files are often GBK/GB18030 without a BOM.
-      if (charset != StandardCharsets.UTF_8 || offset != 0 || !looksLikeDoubleByteCjk(bytes)) throw utf8Error;
+      if (charset != StandardCharsets.UTF_8 || offset != 0) throw utf8Error;
+      String legacy = decodeLegacy(bytes);
+      if (legacy == null) throw utf8Error;
+      return legacy;
+    }
+  }
+
+  private static final java.util.Set<String> CJK_ENCODINGS = new java.util.HashSet<>(java.util.Arrays.asList(
+    "GB18030", "Big5", "Shift_JIS", "EUC-JP", "EUC-KR"));
+  private static final java.util.Set<String> LATIN_ENCODINGS = new java.util.HashSet<>(java.util.Arrays.asList(
+    "ISO-8859-1", "windows-1252"));
+  private static final int MIN_DETECTION_CONFIDENCE = 10;
+  private static final int DETECTION_SAMPLE_BYTES = 64 * 1024;
+
+  /**
+   * Text that is not UTF-8 and has no BOM (old Chinese, Japanese, Korean or
+   * Windows TXT files). The platform's ICU detector picks the encoding; Latin
+   * encodings are refused when the bytes look like double-byte CJK, and GB18030
+   * is the fallback when no detector is available. Returns null when nothing fits.
+   */
+  static String decodeLegacy(byte[] bytes) {
+    boolean cjkPairs = looksLikeDoubleByteCjk(bytes);
+    for (String name : detectEncodings(bytes)) {
       try {
-        return decodeStrict(bytes, 0, Charset.forName("GB18030"));
-      } catch (CharacterCodingException | IllegalArgumentException gbError) {
-        throw utf8Error;
+        if (CJK_ENCODINGS.contains(name)) return decodeStrict(bytes, 0, Charset.forName(name));
+        if (LATIN_ENCODINGS.contains(name) && !cjkPairs) {
+          try {
+            return decodeStrict(bytes, 0, Charset.forName("windows-1252"));
+          } catch (CharacterCodingException undefinedInWindows1252) {
+            return decodeStrict(bytes, 0, StandardCharsets.ISO_8859_1);
+          }
+        }
+      } catch (CharacterCodingException | IllegalArgumentException ignored) {
+        // Try the next candidate.
       }
     }
+    if (!cjkPairs) return null;
+    try {
+      return decodeStrict(bytes, 0, Charset.forName("GB18030"));
+    } catch (CharacterCodingException | IllegalArgumentException gbError) {
+      return null;
+    }
+  }
+
+  /**
+   * Encoding names from ICU's CharsetDetector, most confident first. Loaded by
+   * reflection: android.icu exists from API 24, and plain JVM tests use ICU4J
+   * (same API). Empty when neither is available.
+   */
+  static List<String> detectEncodings(byte[] bytes) {
+    List<String> names = new ArrayList<>();
+    byte[] sample = bytes.length > DETECTION_SAMPLE_BYTES ? java.util.Arrays.copyOf(bytes, DETECTION_SAMPLE_BYTES) : bytes;
+    for (String className : new String[] {"android.icu.text.CharsetDetector", "com.ibm.icu.text.CharsetDetector"}) {
+      try {
+        Class<?> detectorClass = Class.forName(className);
+        Object detector = detectorClass.getConstructor().newInstance();
+        detectorClass.getMethod("setText", byte[].class).invoke(detector, (Object) sample);
+        Object[] matches = (Object[]) detectorClass.getMethod("detectAll").invoke(detector);
+        if (matches == null) return names;
+        List<String> found = new ArrayList<>();
+        for (Object match : matches) {
+          int confidence = (Integer) match.getClass().getMethod("getConfidence").invoke(match);
+          if (confidence < MIN_DETECTION_CONFIDENCE) continue;
+          found.add((String) match.getClass().getMethod("getName").invoke(match));
+        }
+        return found;
+      } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+        // Missing, or a "Stub!" android.jar class in JVM tests: try the next implementation.
+      }
+    }
+    return names;
   }
 
   private static String decodeStrict(byte[] bytes, int offset, Charset charset) throws CharacterCodingException {

@@ -72,7 +72,10 @@ export const decodeTextBytes = (input: Uint8Array): string => {
   try {
     return decodeWith(hasUtf8Bom ? bytes.subarray(3) : bytes, "utf-8");
   } catch (utf8Error) {
-    // Chinese TXT files are often GBK/GB18030 without a BOM.
+    // Chinese TXT files are often GBK/GB18030 without a BOM. The native
+    // engines also run the platform detector (ICU on Android, NSString on
+    // iOS) for Big5, Shift-JIS, EUC-JP, EUC-KR and Windows-1252 first; this
+    // reference model has no detector and keeps only the GB18030 rule.
     if (hasUtf8Bom || !looksLikeDoubleByteCjk(bytes)) throw utf8Error;
     try {
       return decodeWith(bytes, "gb18030");

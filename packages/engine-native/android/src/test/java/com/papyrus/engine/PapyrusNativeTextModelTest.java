@@ -20,8 +20,15 @@ public final class PapyrusNativeTextModelTest {
     assertEquals("第一章 你好，世界。\n她说：“读书。”", PapyrusNativeTextModel.decode(gbk));
   }
 
-  @Test public void keepsRejectingLatin1Text() {
-    assertThrows(Exception.class, () -> PapyrusNativeTextModel.decode(hex("636166e920652061e7e36f")));
+  @Test public void detectsBig5ShiftJisEucKrAndWindows1252() throws Exception {
+    assertEquals("第一章 你好，世界。她說：「讀書很快樂，我們一起去圖書館吧。」", PapyrusNativeTextModel.decode(hex(
+      "b2c4a440b3b920a741a66ea141a540acc9a143a66fbba1a147a175c5aaaed1abdca7d6bcd6a141a7daadcca440b05fa568b9cfaed1c05da761a143a176")));
+    assertEquals("第一章 吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。", PapyrusNativeTextModel.decode(hex(
+      "91e688ea8fcd208ce1947982cd944c82c582a082e9814296bc914f82cd82dc82be96b382a2814282c782b182c590b682ea82bd82a982c682f182c68ca9939682aa82c282a982ca8142")));
+    assertEquals("제1장 안녕하세요, 세계. 그녀는 말했다: 책을 읽는 것은 즐겁다.", PapyrusNativeTextModel.decode(hex(
+      "c1a631c0e520bec8b3e7c7cfbcbcbfe42c20bcbcb0e82e20b1d7b3e0b4c220b8bbc7dfb4d93a20c3a5c0bb20c0d0b4c220b0cdc0ba20c1f1b0ccb4d92e")));
+    assertEquals("Capítulo um. Ela disse: ler é a melhor coisa do mundo, então vamos à biblioteca juntos, não é? Coração.", PapyrusNativeTextModel.decode(hex(
+      "436170ed74756c6f20756d2e20456c612064697373653a206c657220e92061206d656c686f7220636f69736120646f206d756e646f2c20656e74e36f2076616d6f7320e0206269626c696f74656361206a756e746f732c206ee36f20e93f20436f7261e7e36f2e")));
   }
 
   @Test public void decodesUtf8BomAndUtf16() throws Exception {
