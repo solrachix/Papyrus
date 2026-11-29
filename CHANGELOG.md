@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-11-29
+
+### Fixed
+
+- Text documents (TXT) that are not UTF-8 and have no BOM open instead of failing to decode (a blank reader in the host). The platform detector picks the encoding (ICU `CharsetDetector` on Android API 24+, `NSString stringEncodingForData` on iOS) among GB18030, Big5, Shift_JIS, EUC-JP, EUC-KR, Windows-1252 and ISO-8859-1, without lossy conversion. Latin encodings are refused when the bytes look like double-byte CJK, and GB18030 is the last resort.
+
+### Published packages
+
+| Package | Version |
+| --- | --- |
+| `@papyrus-sdk/engine-native` | `0.2.29` |
+| `@papyrus-sdk/ui-react-native` | `0.2.49` (peer on `engine-native` 0.2.29) |
+
 ## 2026-11-28
 
 ### Fixed
