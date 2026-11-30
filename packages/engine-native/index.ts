@@ -170,9 +170,9 @@ const isLoadRequest = (
 
 const normalizeLoadInput = (
   input: DocumentLoadInput
-): { source: DocumentSource; type?: DocumentType; format?: ComicFormat } =>
+): { source: DocumentSource; type?: DocumentType; format?: ComicFormat; epubLocation?: DocumentLoadRequest["epubLocation"] } =>
   isLoadRequest(input)
-    ? { source: input.source, type: input.type, format: input.format }
+    ? { source: input.source, type: input.type, format: input.format, epubLocation: input.epubLocation }
   : { source: input };
 
 const normalizeNativeSource = async (
@@ -1439,7 +1439,7 @@ export class WebViewDocumentEngine extends BaseDocumentEngine {
   }
 
   async load(input: DocumentLoadInput): Promise<void> {
-    const { source, type, format } = normalizeLoadInput(input);
+    const { source, type, format, epubLocation } = normalizeLoadInput(input);
     const resolvedType = type ?? inferDocumentType(source);
     if (resolvedType === "pdf") {
       throw new Error(
@@ -1463,6 +1463,11 @@ export class WebViewDocumentEngine extends BaseDocumentEngine {
       source: payloadSource,
       ...(resolvedType === "comic"
         ? { format: resolveComicFormat(source, format) }
+        : {}),
+      // The runtime renders the first page at the reader's place, in its
+      // mode, so the book never shows its start before jumping there.
+      ...(resolvedType === "epub" && typeof epubLocation?.cfi === "string" && epubLocation.cfi
+        ? { epubCfi: epubLocation.cfi, ...(epubLocation.mode ? { epubMode: epubLocation.mode } : {}) }
         : {}),
     });
     if(session !== this.documentSessionId) throw new Error("Stale document load");

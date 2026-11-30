@@ -166,6 +166,12 @@ export interface DocumentLoadRequest {
   type: DocumentType;
   source: DocumentSource;
   format?: ComicFormat;
+  /**
+   * EPUB only: where the book opens. The first page shown is this CFI, in
+   * this reading mode, instead of the book's start followed by a jump. An
+   * unknown or broken CFI opens the book at its start.
+   */
+  epubLocation?: { cfi: string; mode?: EpubReadingMode } | null;
 }
 
 export type DocumentLoadInput = DocumentSource | DocumentLoadRequest;

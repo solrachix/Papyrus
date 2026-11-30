@@ -1809,7 +1809,7 @@
     return { pageCount };
   };
 
-  const loadEpub = async (source, loadId, generation) => {
+  const loadEpub = async (source, loadId, generation, initialCfi = null) => {
     const diagnosticPayload = {
       loadId,
       sourceKind: source.kind,
@@ -1880,7 +1880,9 @@
         }
       }).catch(() => {});
     }
-    return renderEpubRendition(loadId,generation,null);
+    // The first page is the reader's place: rendering the start and jumping
+    // afterwards showed chapter 1 and reported it as the reader's location.
+    return renderEpubRendition(loadId,generation,initialCfi);
   };
 
   const epubScrollEdge = (activeRendition) => {
@@ -2125,11 +2127,20 @@
 
     applyEpubZoom();
     sendEpubDiagnostic('epub.display.start', diagnosticPayload);
-    await withEpubStageTimeout(
-      rendition.display(target || spineItems[0]?.href),
+    const displayAt = place => withEpubStageTimeout(
+      rendition.display(place || spineItems[0]?.href),
       'rendition.display',
       diagnosticPayload,
     );
+    try {
+      await displayAt(target);
+    } catch (error) {
+      // A saved place from another edition of the file opens the book at its
+      // start, as before, instead of failing the load.
+      if (!target || loadId === 'layout' || !isCurrentLoad()) throw error;
+      sendEpubDiagnostic('epub.display.initial-location-failed', {...diagnosticPayload, message: String(error && error.message || error)});
+      await displayAt(null);
+    }
     if (!isCurrentLoad()) throw new Error('EPUB load superseded by a newer load');
     sendEpubDiagnostic('epub.display.end', diagnosticPayload);
     const resizeRendition=rendition;
@@ -2567,7 +2578,7 @@
         }
 
         if (currentType === 'epub') {
-          const result = await loadEpub(payload.source, id, generation);
+          const result = await loadEpub(payload.source, id, generation, typeof payload.epubCfi === 'string' && payload.epubCfi ? payload.epubCfi : null);
           sendEvent('document.ready', {
             loadId: id,
             pageCount: result.pageCount,

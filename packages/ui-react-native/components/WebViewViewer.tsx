@@ -1,4 +1,5 @@
 import {usePapyrusSafeAreaInsets} from './PapyrusSafeArea';
+import { withEpubOpenLocation } from "./epubOpenLocation";
 import {parseEpubReadingLocation} from './epubReadingLocation';
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Image, Keyboard, Platform, StyleSheet, View, Alert, useWindowDimensions, type LayoutChangeEvent } from "react-native";
@@ -189,7 +190,7 @@ const WebViewViewer: React.FC<WebViewViewerProps> = ({
             message.length > 200 ? `${message.slice(0, 200)}…` : message;
           console.log("[Papyrus WebView] send", preview);
         }
-        webViewRef.current?.postMessage(message);
+        webViewRef.current?.postMessage(withEpubOpenLocation(bridgeEngine, message));
       },
     });
 
