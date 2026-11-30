@@ -69,6 +69,12 @@ describe("Android PDF page lifecycle", () => {
     expect(rules).toContain("private native void nativeClosePage(long);");
   });
 
+  it("keeps the classes libjniPdfium.so builds through JNI from losing their constructors", () => {
+    const rules = readFileSync(resolve(process.cwd(), "packages/engine-native/android/consumer-rules.pro"), "utf8");
+    expect(rules).toMatch(/^-keep class com\.shockwave\.pdfium\.util\.Size \{ \*; \}$/m);
+    expect(rules).toMatch(/^-keep class com\.shockwave\.pdfium\.PdfPasswordException \{ \*; \}$/m);
+  });
+
   it("can release the document while the reader is away and reopen it", () => {
     expect(store).toMatch(/static boolean suspendDocument[\s\S]*releaseDocumentLocked\(state\);\s*state\.suspended = true;/);
     expect(store).toMatch(/static boolean resumeDocument[\s\S]*newDocument\(fd\)/);
