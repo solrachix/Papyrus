@@ -1,10 +1,17 @@
 # Changelog
 
-## Unreleased
+## 2026-11-30
 
 ### Fixed
 
 - Android: a minified (R8) host app no longer closes when it opens a PDF. `libjniPdfium.so` creates `com.shockwave.pdfium.util.Size` and `PdfPasswordException` through JNI; R8 removed their constructors because nothing in Java calls them, so laying the document out aborted with "mid == null in call to NewObjectV". `consumer-rules.pro` now keeps both classes. Affects every release since 0.2.27 (when the viewer started measuring pages with `getPageSize`); debug builds were never minified.
+
+### Published packages
+
+| Package | Version |
+| --- | --- |
+| `@papyrus-sdk/engine-native` | `0.2.30` |
+| `@papyrus-sdk/ui-react-native` | `0.2.50` (peer on `engine-native` 0.2.30) |
 
 ## 2026-11-29
 
