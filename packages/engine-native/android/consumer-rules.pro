@@ -11,3 +11,12 @@
     private native void nativeClosePage(long);
     *** getPageText(...);
 }
+
+# libjniPdfium.so also creates two pdfium-android classes from native code
+# (FindClass + NewObject/ThrowNew). Nothing in Java calls Size(int, int), so R8
+# removes the constructor and PdfiumCore.nativeGetPageSizeByIndex, which
+# layoutPageSizePoints calls while laying the PDF out, aborts the app with
+# "JNI DETECTED ERROR: mid == null in call to NewObjectV". Seen in a host app's
+# Play build: every PDF closed it. Debug builds are not minified.
+-keep class com.shockwave.pdfium.util.Size { *; }
+-keep class com.shockwave.pdfium.PdfPasswordException { *; }

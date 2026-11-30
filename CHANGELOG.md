@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Android: a minified (R8) host app no longer closes when it opens a PDF. `libjniPdfium.so` creates `com.shockwave.pdfium.util.Size` and `PdfPasswordException` through JNI; R8 removed their constructors because nothing in Java calls them, so laying the document out aborted with "mid == null in call to NewObjectV". `consumer-rules.pro` now keeps both classes. Affects every release since 0.2.27 (when the viewer started measuring pages with `getPageSize`); debug builds were never minified.
+
 ## 2026-11-29
 
 ### Fixed
