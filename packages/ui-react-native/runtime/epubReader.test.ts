@@ -192,3 +192,41 @@ describe('EPUB host fonts',()=>{
   expect(p.typography({fontFamily:'custom:../x'}).fontFamily).toBe('original');
  });
 });
+
+describe('EPUB paged turns',()=>{
+ // The WebView snaps scrollLeft to device pixels: at dpr 2.75 a 393px turn
+ // lands on 393.09, so relative turns drift a little more on every page.
+ const snapToDevicePixel=(v:number)=>Math.round(v*2.75)/2.75;
+ const makeManager=(pages:number,direction='ltr')=>{
+  const container:any={_l:0,offsetWidth:393,scrollWidth:393*pages,get scrollLeft(){return this._l;},set scrollLeft(v:number){this._l=snapToDevicePixel(Math.max(0,Math.min(v,this.scrollWidth-this.offsetWidth)));}};
+  const calls:string[]=[];
+  const manager:any={isPaginated:true,settings:{axis:'horizontal',direction},layout:{delta:393},views:{length:1},container,
+   scrollBy(x:number){container.scrollLeft+=x;},scrollTo(x:number){container.scrollLeft=x;},
+   next(){if(container.scrollLeft+container.offsetWidth+393<=container.scrollWidth)this.scrollBy(393);else calls.push('next-section');},
+   prev(){if(container.scrollLeft>0)this.scrollBy(-393);else calls.push('prev-section');}};
+  return {manager,container,calls};
+ };
+ it('lands every turn on a page boundary and reaches the last page of the chapter',()=>{
+  const p=load(),{manager,container,calls}=makeManager(31);
+  const snap=p.installPageSnap(manager);
+  for(let i=0;i<30;i++)manager.next();
+  expect(Math.abs(container.scrollLeft-30*393)).toBeLessThan(0.5);
+  expect(calls).toEqual([]);
+  manager.next();expect(calls).toEqual(['next-section']);
+  for(let i=0;i<30;i++)manager.prev();
+  expect(container.scrollLeft).toBe(0);
+  manager.prev();expect(calls).toEqual(['next-section','prev-section']);
+  snap.destroy();
+ });
+ it('recovers a page that already drifted and still leaves the chapter from its first page',()=>{
+  const p=load(),{manager,container,calls}=makeManager(10);
+  p.installPageSnap(manager);
+  container._l=3*393+14;manager.next();expect(container.scrollLeft).toBeCloseTo(4*393,0);
+  container._l=0.09;manager.prev();expect(calls).toEqual(['prev-section']);expect(container.scrollLeft).toBe(0);
+ });
+ it('leaves RTL and scrolled layouts to epub.js and restores the originals',()=>{
+  const p=load(),{manager}=makeManager(10,'rtl');const next=manager.next;
+  const snap=p.installPageSnap(manager);manager.next();expect(manager.container.scrollLeft).toBe(snapToDevicePixel(393));
+  snap.destroy();expect(manager.next).toBe(next);
+ });
+});

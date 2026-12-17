@@ -175,6 +175,43 @@
     manager.resize=resize;
     return {cfi:function(){return anchor;},invalidate:function(){anchor=null;},destroy:function(){if(manager.resize===resize)manager.resize=original;anchor=null;}};
   }
+  // Paged LTR turns land on an absolute page boundary. epub.js turns with
+  // `container.scrollLeft += delta`, and the WebView snaps every scroll offset
+  // to a device pixel (393.09 instead of 393 at dpr 2.75), so the error adds up
+  // page after page: the text slides sideways, slivers of the neighbouring
+  // columns show at the edges (a long-press there selects across pages) and
+  // the last page of a chapter can be skipped. Other cases stay with epub.js.
+  function installPageSnap(manager){
+    var next=manager.next,prev=manager.prev;
+    function geometry(self){
+      var settings=self.settings||{},layout=self.layout,container=self.container;
+      if(!self.isPaginated || settings.axis!=='horizontal' || (settings.direction && settings.direction!=='ltr') || settings.fullsize)return null;
+      if(!container || !layout || !(layout.delta>0) || !self.views || !self.views.length)return null;
+      return {container:container,delta:layout.delta,index:Math.round(container.scrollLeft/layout.delta)};
+    }
+    function snappedNext(){
+      var g=geometry(this);
+      if(g && g.index*g.delta+g.container.offsetWidth+g.delta<=g.container.scrollWidth+1){
+        this.scrollLeft=g.container.scrollLeft;
+        this.scrollTo((g.index+1)*g.delta,0,true);
+        return;
+      }
+      return next.apply(this,arguments);
+    }
+    function snappedPrev(){
+      var g=geometry(this);
+      if(g && g.index>0){
+        this.scrollLeft=g.container.scrollLeft;
+        this.scrollTo((g.index-1)*g.delta,0,true);
+        return;
+      }
+      // A drifted first page (scrollLeft 0.09) must still go back a chapter.
+      if(g && g.container.scrollLeft>0)g.container.scrollLeft=0;
+      return prev.apply(this,arguments);
+    }
+    manager.next=snappedNext;manager.prev=snappedPrev;
+    return {destroy:function(){if(manager.next===snappedNext)manager.next=next;if(manager.prev===snappedPrev)manager.prev=prev;}};
+  }
   // Bounding rect of a chapter selection in the WebView viewport. The range
   // rect is relative to the chapter iframe; the iframe rect already includes
   // the manager container scroll (paged columns and chapter-scroll alike).
@@ -240,7 +277,7 @@
     doc.addEventListener('touchstart',begin,{passive:true});doc.addEventListener('touchmove',move,{passive:true});doc.addEventListener('touchend',end,{passive:true});doc.addEventListener('touchcancel',cancel,{passive:true});doc.addEventListener('click',link);
     return function(){showPull(null);doc.removeEventListener('touchstart',begin);doc.removeEventListener('touchmove',move);doc.removeEventListener('touchend',end);doc.removeEventListener('touchcancel',cancel);doc.removeEventListener('click',link);};
   }
-  root.PapyrusEpubReader={mode:mode,validCfi:validCfi,options:options,gesture:gesture,chapterPull:chapterPull,location:location,installResizeAnchor:installResizeAnchor,selectionRect:selectionRect,typography:typography,typographyCss:typographyCss,registerFonts:registerFonts,install:install};
+  root.PapyrusEpubReader={mode:mode,validCfi:validCfi,options:options,gesture:gesture,chapterPull:chapterPull,location:location,installResizeAnchor:installResizeAnchor,installPageSnap:installPageSnap,selectionRect:selectionRect,typography:typography,typographyCss:typographyCss,registerFonts:registerFonts,install:install};
 })(typeof window==='undefined'?globalThis:window);
 
 /* @papyrus-epub-reader:end */
@@ -717,6 +754,7 @@
   let book = null;
   let rendition = null;
   let epubResizeAnchor = null;
+  let epubPageSnap = null;
   let documentSessionId = null;
   let annotationDocumentId;
   let annotationLabels = {};
@@ -1131,6 +1169,7 @@
 
   const clearViewer = () => {
     if(epubResizeAnchor){epubResizeAnchor.destroy();epubResizeAnchor=null;}
+    if(epubPageSnap){epubPageSnap.destroy();epubPageSnap=null;}
     epubAnnotationRenderers.forEach(renderer => renderer.destroy());
     epubAnnotationRenderers.clear();
     if (epubInteractionCleanup) {
@@ -2134,6 +2173,7 @@
     sendEpubDiagnostic('epub.display.end', diagnosticPayload);
     const resizeRendition=rendition;
     epubResizeAnchor=window.PapyrusEpubReader.installResizeAnchor(resizeRendition.manager,()=>resizeRendition.location?.start?.cfi,()=>epubViewMode!=='single');
+    epubPageSnap=window.PapyrusEpubReader.installPageSnap(resizeRendition.manager);
     if (
       rendition &&
       rendition.manager &&
