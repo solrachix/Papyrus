@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-17
+
+### Fixed
+
+- EPUB (paged, LTR): turning pages no longer drifts sideways. epub.js turned with `container.scrollLeft += delta` and the WebView snaps each scroll offset to a device pixel (393.09 instead of 393 at dpr 2.75), so the error added up page after page: slivers of the previous/next column showed at the edges, a long-press there selected across pages, and the last page of a chapter could be skipped. Turns now land on an absolute page index.
+
+### Published packages
+
+| Package | Version |
+| --- | --- |
+| `@papyrus-sdk/ui-react-native` | `0.2.51` (peer on `engine-native` 0.2.30) |
+
 ## 2026-11-30
 
 ### Fixed
