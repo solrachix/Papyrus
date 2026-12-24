@@ -95,6 +95,22 @@ describe('EPUB runtime bridge',()=>{
   await r.send('reset','set-epub-typography',{typography:{}});
   expect(chapter.window.document.getElementById('papyrus-typography')).toBeNull();
  });
+ it('lets the reader select text the publisher locked with user-select',async()=>{
+  const r=runtime();await r.send('load','load',{type:'epub',documentSessionId:'s',source:{kind:'base64',data:'AA=='}});
+  const chapter=new JSDOM('<html><head><style>body,.lock{user-select:none !important}</style></head><body><p class="lock">text</p><div data-papyrus-overlay style="user-select:none"><b>n</b></div></body></html>');
+  const hook=r.renditions[0].hooks.content.register.mock.calls.map((call:any)=>call[0]).find((fn:any)=>String(fn).includes('makeEpubTextSelectable'));
+  const contents={document:chapter.window.document,window:chapter.window,sectionIndex:0};
+  hook(contents);hook(contents);
+  const doc=chapter.window.document,styles=doc.querySelectorAll('#papyrus-selectable-text');
+  expect(styles).toHaveLength(1);
+  const css=styles[0].textContent!;
+  expect(css).toContain('user-select: text !important');
+  const selector=css.slice(0,css.indexOf('{'));
+  expect(doc.querySelector('.lock')!.matches(selector)).toBe(true);
+  // The annotation layer keeps its own behaviour.
+  expect(doc.querySelector('[data-papyrus-overlay]')!.matches(selector)).toBe(false);
+  expect(doc.querySelector('[data-papyrus-overlay] b')!.matches(selector)).toBe(false);
+ });
  it('applies the current typography to chapters loaded later',async()=>{
   const r=runtime();await r.send('load','load',{type:'epub',documentSessionId:'s',source:{kind:'base64',data:'AA=='}});
   r.renditions[0].getContents=()=>[];

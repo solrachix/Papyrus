@@ -22123,6 +22123,18 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     doc.head.appendChild(style);
     style.textContent = css;
   };
+  // Some publishers forbid selection in the book's CSS (user-select: none), so
+  // a long-press did nothing: no highlight, note or lookup. The reader decides.
+  // The :not(#id) only adds weight, to win over publisher !important rules.
+  const EPUB_SELECTABLE_STYLE_ID = 'papyrus-selectable-text';
+  const makeEpubTextSelectable = (contents) => {
+    const doc = contents && contents.document;
+    if (!doc || !doc.head || doc.getElementById(EPUB_SELECTABLE_STYLE_ID)) return;
+    const style = doc.createElement('style');
+    style.id = EPUB_SELECTABLE_STYLE_ID;
+    style.textContent = 'html:not(#papyrus-weight), html:not(#papyrus-weight) *:not([data-papyrus-overlay]):not([data-papyrus-overlay] *) { -webkit-user-select: text !important; user-select: text !important; }';
+    doc.head.appendChild(style);
+  };
   // Chapter-scroll only: the host's floating top chrome covers the top of the
   // WebView. Chapters get a top spacer of that height, and navigations to a
   // target (TOC entry, annotation) land that far below the top, so headings
@@ -22348,6 +22360,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       rendition.hooks.content.register((contents) => applyEpubThemeToContents(contents));
       rendition.hooks.content.register((contents) => applyEpubTypographyToContents(contents));
       rendition.hooks.content.register((contents) => applyEpubTargetInsetToContents(contents));
+      rendition.hooks.content.register((contents) => makeEpubTextSelectable(contents));
     }
     applyEpubTheme();
 
