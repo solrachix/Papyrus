@@ -20,3 +20,10 @@
 # Play build: every PDF closed it. Debug builds are not minified.
 -keep class com.shockwave.pdfium.util.Size { *; }
 -keep class com.shockwave.pdfium.PdfPasswordException { *; }
+
+# libpapyrus_text.so builds its results from native code (FindClass +
+# GetMethodID("<init>")). Nothing in Java calls these constructors, so R8 removed
+# them and PDF selection, search and outline silently returned nothing.
+-keep class com.papyrus.engine.PapyrusTextSelection { *; }
+-keep class com.papyrus.engine.PapyrusTextHit { *; }
+-keep class com.papyrus.engine.PapyrusOutlineItem { *; }
