@@ -158,15 +158,20 @@ public class PapyrusPdfViewerView extends View {
   private String defineLabel = "Define";
   private String defineSelectionMode = "selection";
   private boolean defineEnabled;
-  private static final String[] SELECTION_ACTIONS = {"copy", "define", "highlight", "underline", "strikeout", "comment"};
+  private String translateLabel = "Translate";
+  private boolean translateEnabled;
+  private static final String[] SELECTION_ACTIONS = {"copy", "define", "translate", "highlight", "underline", "strikeout", "comment"};
 
   public void setAnnotationLabels(ReadableMap labels) { selectionLabels = labels; }
   public void setDefineLabel(String label) { defineLabel = label == null ? "Define" : label; }
   public void setDefineSelectionMode(String mode) { defineSelectionMode = mode; }
   public void setDefineEnabled(boolean enabled) { defineEnabled = enabled; }
+  public void setTranslateLabel(String label) { translateLabel = label == null ? "Translate" : label; }
+  public void setTranslateEnabled(boolean enabled) { translateEnabled = enabled; }
 
   private String selectionLabel(String key) {
     if ("define".equals(key)) return defineLabel;
+    if ("translate".equals(key)) return translateLabel;
     return selectionLabels != null && selectionLabels.hasKey(key) && !selectionLabels.isNull(key)
       ? selectionLabels.getString(key) : key;
   }
@@ -199,6 +204,7 @@ public class PapyrusPdfViewerView extends View {
         } else {
           WritableMap event = selectionPayload();
           if ("define".equals(action)) emitSelectionIntent("onDefineSelection", event);
+          else if ("translate".equals(action)) emitSelectionIntent("onTranslateSelection", event);
           else { event.putString("style", action); emitSelectionIntent("onAnnotateSelection", event); }
         }
         mode.finish();
@@ -227,6 +233,7 @@ public class PapyrusPdfViewerView extends View {
     for (int i=0; i<SELECTION_ACTIONS.length; i++) {
       String key = SELECTION_ACTIONS[i];
       if ("define".equals(key) && (!defineEnabled || "single-word".equals(defineSelectionMode) && selectedText.trim().matches("(?s).*\\s+.*"))) continue;
+      if ("translate".equals(key) && !translateEnabled) continue;
       MenuItem item = menu.add(Menu.NONE, 0x5070+i, i, selectionLabel(key));
       item.setIcon(new PapyrusSelectionMenuIcon(key));
       item.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);

@@ -2315,6 +2315,52 @@
     return text;
   };
 
+  // Whole paragraphs touching the page on screen, in reading order: a
+  // translation needs complete sentences, not the lines that fit the page.
+  const EPUB_TEXT_BLOCKS = 'p,li,blockquote,h1,h2,h3,h4,h5,h6,dd,dt,figcaption,td,th,pre,div,section,article,body';
+  const EPUB_PAGE_TEXT_LIMIT = 12000;
+  const visibleEpubParagraphs = () => {
+    if (!rendition) return [];
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    const blocks = new Map();
+    const contents = rendition.getContents();
+    for (const content of Array.isArray(contents) ? contents : [contents]) {
+      const doc = content && content.document;
+      const frame = doc && doc.defaultView && doc.defaultView.frameElement;
+      if (!doc || !doc.body || !frame) continue;
+      const origin = frame.getBoundingClientRect();
+      const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+      const visible = new Set();
+      const order = new Map();
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const parent = node.parentElement;
+        if (!parent || !node.nodeValue.trim() || parent.closest('script,style,[data-papyrus-overlay]')) continue;
+        const block = parent.closest(EPUB_TEXT_BLOCKS) || doc.body;
+        order.set(block, (order.get(block) || '') + node.nodeValue);
+        if (visible.has(block)) continue;
+        const range = doc.createRange();
+        range.selectNodeContents(node);
+        for (const rect of range.getClientRects()) {
+          // One pixel of tolerance: neighbouring columns touch the page edge.
+          if (rect.width > 0 && rect.right + origin.left > 1 && rect.left + origin.left < width - 1 &&
+              rect.bottom + origin.top > 1 && rect.top + origin.top < height - 1) { visible.add(block); break; }
+        }
+      }
+      for (const [block, text] of order) if (visible.has(block)) blocks.set(block, text);
+    }
+    const paragraphs = [];
+    let total = 0;
+    for (const raw of blocks.values()) {
+      const text = raw.replace(/\s+/g, ' ').trim();
+      if (!text) continue;
+      paragraphs.push(text.slice(0, EPUB_PAGE_TEXT_LIMIT - total));
+      total += text.length;
+      if (total >= EPUB_PAGE_TEXT_LIMIT) break;
+    }
+    return paragraphs;
+  };
+
   const getTextContent = async (pageIndex) => {
     if (currentType === 'text') {
       const text = textPages[pageIndex] || '';
@@ -2660,6 +2706,11 @@
         sendResponse(id,true,null); return;
       }
 
+      if (kind === 'epub-visible-paragraphs') {
+        if (currentType !== 'epub' || payload.documentSessionId !== documentSessionId) throw new Error('Stale EPUB text request');
+        sendResponse(id, true, visibleEpubParagraphs()); return;
+      }
+
       if (kind === 'set-epub-view-mode') {
         if (currentType !== 'epub' || payload.documentSessionId !== documentSessionId) throw new Error('Stale EPUB layout session');
         const next=payload.epubMode ? (payload.epubMode==='paged'?'single':'continuous') : (payload.viewMode==='single'?'single':'continuous');
@@ -2941,7 +2992,7 @@
       }
       // Menu keys come from READER_SELECTION_ACTIONS (note, consult); keep the
       // older comment/define aliases for hosts that still send them.
-      if (!['copy','define','consult','highlight','underline','strikeout','comment','note'].includes(message.key)) return;
+      if (!['copy','define','consult','translate','highlight','underline','strikeout','comment','note'].includes(message.key)) return;
       sendEvent('EPUB_SELECTION_ACTION', {...selected.payload, action: message.key});
       selected.contents.window.getSelection()?.removeAllRanges();
       nativeMenuSelection = null;

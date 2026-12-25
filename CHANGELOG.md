@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- "Translate" in the text selection menus of EPUB and native PDF (Android and iOS). It only shows when the host passes `onTranslateSelection` to `Viewer`; `getReaderSelectionActionOptions(locale, { translate: true })` offers the same action to other EPUB renderers. The host does the translation.
+- `getEpubVisibleParagraphs()` on the mobile engine: the whole paragraphs that touch the EPUB page on screen, in reading order, in both page and scroll modes.
+
 ### Fixed
 
 - Android: in continuous scroll, asking a PDF for the next or previous page (`currentPage`) always takes it there. The viewer ignored the request whenever that page was already partly on screen, so the page number advanced and the page stayed put. It now ignores only the echo of a page it has just reported itself, so finger scrolling is still not pulled back.

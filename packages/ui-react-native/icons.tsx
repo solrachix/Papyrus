@@ -792,6 +792,23 @@ export const IconCommentBubble: React.FC<IconProps> = ({
   </Svg>
 );
 
+/** Translate action in the EPUB selection menu. */
+export const IconTranslate: React.FC<IconProps> = ({
+  size = 20,
+  color = defaultColor,
+  strokeWidth = 2,
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="m5 8 6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6"
+      stroke={color}
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+
 /** Dictionary / look-up action in the EPUB selection menu. */
 export const IconBookOpen: React.FC<IconProps> = ({
   size = 20,

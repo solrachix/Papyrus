@@ -28,6 +28,7 @@ type DedicatedAndroidPdfViewerProps = {
   maxPageWidth?: number;
   onTextSelected?: (selection: {text:string;pageIndex:number}) => void;
   onDefineSelection?: (selection: {text:string;pageIndex:number}) => void;
+  onTranslateSelection?: (selection: { text: string; pageIndex: number }) => void;
   defineSelectionMode?: "selection" | "single-word";
 };
 
@@ -51,6 +52,7 @@ export default function DedicatedAndroidPdfViewer({
   maxPageWidth,
   onTextSelected,
   onDefineSelection,
+  onTranslateSelection,
   defineSelectionMode,
 }: DedicatedAndroidPdfViewerProps) {
   const t = getStrings(useViewerStore(state=>state.locale));
@@ -210,6 +212,9 @@ export default function DedicatedAndroidPdfViewer({
         defineEnabled={!!onDefineSelection}
         defineSelectionMode={defineSelectionMode}
         onDefineSelection={event => onDefineSelection?.(event.nativeEvent)}
+        translateLabel={t.translate}
+        translateEnabled={!!onTranslateSelection}
+        onTranslateSelection={event => onTranslateSelection?.({text: event.nativeEvent.text, pageIndex: event.nativeEvent.pageIndex})}
         onAnnotateSelection={event => {
           selectionRef.current = event.nativeEvent;
           applySelection(event.nativeEvent.style);

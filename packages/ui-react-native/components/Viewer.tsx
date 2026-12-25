@@ -110,6 +110,8 @@ export interface ViewerProps {
   onTextSelected?: (payload: { text: string; pageIndex: number }) => void;
   /** Called when the reader's Define action is pressed for the current selection. */
   onDefineSelection?: (payload: { text: string; pageIndex: number }) => void;
+  /** Shows "Translate" in the text selection menus (PDF and EPUB). */
+  onTranslateSelection?: (payload: { text: string; pageIndex: number }) => void;
   /** Controls which native PDF selections can be sent to the dictionary. */
   defineSelectionMode?: "selection" | "single-word";
   /** Called when the native TXT view selects a UTF-16 range. */
@@ -210,6 +212,7 @@ const Viewer: React.FC<ViewerProps> = ({
   pageScrubActive = false,
   onTextSelected,
   onDefineSelection,
+  onTranslateSelection,
   defineSelectionMode = "selection",
   onTextRangeSelected,
   onDefineTextSelection,
@@ -2238,6 +2241,7 @@ const Viewer: React.FC<ViewerProps> = ({
           engine={engine}
           documentId={documentId}
           onDefineSelection={onDefineSelection}
+          onTranslateSelection={onTranslateSelection}
           defineSelectionMode={defineSelectionMode}
           maxPageWidth={maxPageWidth}
           onScrollOffset={handleWebViewScroll}
@@ -2276,6 +2280,7 @@ const Viewer: React.FC<ViewerProps> = ({
         <NativePdfDocumentViewer engine={engine} documentId={documentId} maxPageWidth={maxPageWidth}
           onTextSelected={onTextSelected}
           onDefineSelection={onDefineSelection}
+          onTranslateSelection={onTranslateSelection}
           defineSelectionMode={defineSelectionMode}
         />
       </View>

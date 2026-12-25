@@ -38,6 +38,7 @@ type DedicatedIosPdfViewerProps = {
   maxPageWidth?: number;
   onTextSelected?: (payload: { text: string; pageIndex: number }) => void;
   onDefineSelection?: (payload: { text: string; pageIndex: number }) => void;
+  onTranslateSelection?: (payload: { text: string; pageIndex: number }) => void;
   defineSelectionMode?: "selection" | "single-word";
 };
 
@@ -47,6 +48,7 @@ export default function DedicatedIosPdfViewer({
   maxPageWidth,
   onTextSelected,
   onDefineSelection,
+  onTranslateSelection,
   defineSelectionMode = "selection",
 }: DedicatedIosPdfViewerProps) {
   const locale = useViewerStore((state) => state.locale);
@@ -204,6 +206,17 @@ export default function DedicatedIosPdfViewer({
       updateSelection(null);
     },
     [onDefineSelection, updateSelection]
+  );
+
+  const handleNativeTranslateSelection = useCallback(
+    (event: { nativeEvent?: { text?: unknown; pageIndex?: unknown } }) => {
+      const text = event.nativeEvent?.text;
+      const pageIndex = event.nativeEvent?.pageIndex;
+      if (typeof text !== "string" || !text.trim() || typeof pageIndex !== "number") return;
+      onTranslateSelection?.({ text, pageIndex });
+      updateSelection(null);
+    },
+    [onTranslateSelection, updateSelection]
   );
 
   const handleInkToolPickerVisibilityChange = useCallback(
@@ -374,6 +387,7 @@ export default function DedicatedIosPdfViewer({
         copyLabel={t.copy}
         selectAllLabel={t.selectAll}
         defineLabel={t.define}
+        translateLabel={t.translate}
         defineSelectionMode={defineSelectionMode}
         annotateLabel={t.annotate}
         annotationHighlightLabel={t.annotationHighlight}
@@ -386,6 +400,9 @@ export default function DedicatedIosPdfViewer({
         annotationDeleteLabel={t.deleteAnnotation}
         onDefineSelection={
           onDefineSelection ? handleNativeDefineSelection : undefined
+        }
+        onTranslateSelection={
+          onTranslateSelection ? handleNativeTranslateSelection : undefined
         }
         onAnnotationCreated={(event) => (event.nativeEvent.type === "comment" || event.nativeEvent.type === "text" ? beginAnnotationDraft : addAnnotation)(contextualizePdfAnnotation(event.nativeEvent,documentId))}
         onAnnotationTap={(event) =>

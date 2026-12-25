@@ -78,6 +78,7 @@ interface WebViewViewerProps {
   documentId?: string;
   documentType?: string;
   onDefineSelection?: (selection: {text:string;pageIndex:number}) => void;
+  onTranslateSelection?: (selection: { text: string; pageIndex: number }) => void;
   defineSelectionMode?: "selection" | "single-word";
   maxPageWidth?: number;
   onScrollOffset?: (offsetY: number) => void;
@@ -94,6 +95,7 @@ const WebViewViewer: React.FC<WebViewViewerProps> = ({
   documentType,
   documentId,
   onDefineSelection,
+  onTranslateSelection,
   defineSelectionMode,
   maxPageWidth,
   onScrollOffset,
@@ -261,7 +263,7 @@ const WebViewViewer: React.FC<WebViewViewerProps> = ({
   // WebView binds positional item IDs when the menu opens. Keep the order
   // stable while selection handles move; enforce Define eligibility on action.
   const selectionMenuItems = [
-    ...getReaderSelectionActionOptions(locale)
+    ...getReaderSelectionActionOptions(locale, {translate: Boolean(onTranslateSelection)})
       .filter(action => action.id !== READER_SELECTION_ACTIONS.consult || Boolean(onDefineSelection))
       .map(action => ({key: action.id, label: action.label})),
     {key: "strikeout", label: t.annotationStrikeout},
@@ -309,6 +311,9 @@ const WebViewViewer: React.FC<WebViewViewerProps> = ({
       else if (action === READER_SELECTION_ACTIONS.consult) {
         if (defineSelectionMode !== "single-word" || /^\S{1,64}$/.test(annotationEvent.text.trim())) onDefineSelection?.(annotationEvent);
         else Alert.alert(t.define, t.defineSingleWordHint);
+        setSelection(null);
+      } else if (action === READER_SELECTION_ACTIONS.translate) {
+        onTranslateSelection?.({text: annotationEvent.text, pageIndex: annotationEvent.pageIndex});
         setSelection(null);
       } else if (["highlight", "underline", "strikeout", READER_SELECTION_ACTIONS.note].includes(action)) {
         // A colour dot in the custom menu picks the highlight colour.
@@ -460,6 +465,7 @@ const WebViewViewer: React.FC<WebViewViewerProps> = ({
           locale={locale}
           palette={getReaderSheetPalette(toReaderSheetTheme(pageTheme))}
           canConsult={Boolean(onDefineSelection)}
+          canTranslate={Boolean(onTranslateSelection)}
           onHighlight={handleCustomSelectionHighlight}
           onAction={handleCustomSelectionAction}
         />

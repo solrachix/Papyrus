@@ -362,6 +362,7 @@ static NSArray<UIMenuElement *> *PapyrusWithoutSystemHighlight(NSArray<UIMenuEle
 - (NSArray<UIMenuElement *> *)papyrusSelectionMenuElements API_AVAILABLE(ios(16.0));
 - (void)buildPapyrusSelectionMenuWithBuilder:(id<UIMenuBuilder>)builder API_AVAILABLE(ios(16.0));
 - (void)emitDefineSelection;
+- (void)emitTranslateSelection;
 - (BOOL)isSingleWordSelection:(NSString *)text;
 - (void)rebuildSearchHighlights;
 - (void)updateSearchHighlightColorsFromResultIndex:(NSInteger)previousSearchIndex;
@@ -437,6 +438,7 @@ static NSArray<UIMenuElement *> *PapyrusWithoutSystemHighlight(NSArray<UIMenuEle
   _lastEmittedZoom = NAN;
   _lastLayoutSize = CGSizeZero;
   _defineLabel = NSLocalizedString(@"Define", nil);
+  _translateLabel = NSLocalizedString(@"Translate", nil);
   _annotateLabel = NSLocalizedString(@"Annotate", nil);
   _annotationHighlightLabel = NSLocalizedString(@"Highlight", nil);
   _annotationUnderlineLabel = NSLocalizedString(@"Underline", nil);
@@ -1960,6 +1962,19 @@ static NSArray<UIMenuElement *> *PapyrusWithoutSystemHighlight(NSArray<UIMenuEle
     [elements addObject:defineAction];
   }
 
+  if (self.onTranslateSelection && self.translateLabel.length > 0 &&
+      self.pdfView.currentSelection.string.length > 0) {
+    __weak typeof(self) weakSelf = self;
+    UIAction *translateAction = [UIAction
+        actionWithTitle:self.translateLabel
+                  image:[UIImage systemImageNamed:@"character.bubble"]
+             identifier:@"com.papyrus.translate-selection"
+                handler:^(__kindof UIAction *action) {
+      [weakSelf emitTranslateSelection];
+    }];
+    [elements addObject:translateAction];
+  }
+
   UIAction *highlightAction = nil;
   if (self.onAnnotationCreated && self.annotateLabel.length > 0 &&
       self.pdfView.currentSelection.string.length > 0) {
@@ -2110,7 +2125,14 @@ static NSArray<UIMenuElement *> *PapyrusWithoutSystemHighlight(NSArray<UIMenuEle
 }
 
 - (void)emitDefineSelection {
-  if (!self.onDefineSelection) return;
+  if (self.onDefineSelection) [self emitSelectionTextTo:self.onDefineSelection];
+}
+
+- (void)emitTranslateSelection {
+  if (self.onTranslateSelection) [self emitSelectionTextTo:self.onTranslateSelection];
+}
+
+- (void)emitSelectionTextTo:(RCTBubblingEventBlock)handler {
   PDFSelection *selection = self.pdfView.currentSelection;
   NSString *text = selection.string ?: @"";
   PDFDocument *document = self.pdfView.document;
@@ -2118,7 +2140,7 @@ static NSArray<UIMenuElement *> *PapyrusWithoutSystemHighlight(NSArray<UIMenuEle
   NSInteger pageIndex = document && page ? [document indexForPage:page] : NSNotFound;
   if (text.length == 0 || !document || !page || pageIndex == NSNotFound) return;
 
-  self.onDefineSelection(@{@"text" : text, @"pageIndex" : @(pageIndex)});
+  handler(@{@"text" : text, @"pageIndex" : @(pageIndex)});
 }
 
 - (void)emitAnnotationDeleteWithId:(NSString *)annotationId {

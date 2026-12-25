@@ -30,6 +30,11 @@ final class PapyrusSelectionMenuIcon extends Drawable {
       canvas.drawLine(7,8,17,8,paint); canvas.drawLine(7,12,15,12,paint);
     } else if ("define".equals(action)) {
       canvas.drawCircle(10,10,6,paint); canvas.drawLine(15,15,21,21,paint);
+    } else if ("translate".equals(action)) {
+      canvas.drawLine(3,5,13,5,paint); canvas.drawLine(8,3,8,5,paint);
+      canvas.drawLine(11,5,4,14,paint); canvas.drawLine(5,8,11,14,paint);
+      canvas.drawLine(12,21,17,10,paint); canvas.drawLine(17,10,22,21,paint);
+      canvas.drawLine(14,17,20,17,paint);
     } else if ("highlight".equals(action)) {
       canvas.drawLine(5,17,17,5,paint);canvas.drawLine(8,20,20,8,paint);
       canvas.drawLine(17,5,20,8,paint);canvas.drawLine(4,21,12,21,paint);

@@ -34,6 +34,16 @@ describe("native iOS PDF selection contract", () => {
     expect(iosViewerSource).toContain("onDefineSelection?.({");
   });
 
+  it("forwards Translate to both native PDF menus, only when the host asks", () => {
+    expect(viewerSource.match(/onTranslateSelection=\{onTranslateSelection\}/g)).toHaveLength(2);
+    expect(nativeViewerSource.match(/onTranslateSelection=\{onTranslateSelection\}/g)).toHaveLength(2);
+    expect(iosViewerSource).toContain("onTranslateSelection ? handleNativeTranslateSelection : undefined");
+    const ios = source("packages/engine-native/ios/PapyrusPdfDocumentView.m");
+    expect(ios).toContain("if (self.onTranslateSelection && self.translateLabel.length > 0");
+    const android = source("packages/engine-native/android/src/main/java/com/papyrus/engine/PapyrusPdfViewerView.java");
+    expect(android).toContain('if ("translate".equals(key) && !translateEnabled) continue;');
+  });
+
   it("uses the native iOS edit menu for Copy and localized Define", () => {
     expect(iosViewerSource).not.toContain("@react-native-clipboard/clipboard");
     expect(iosViewerSource).toContain('import { getStrings } from "../mobileStrings"');

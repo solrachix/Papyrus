@@ -377,6 +377,10 @@ export type PapyrusPdfViewerViewProps = ViewProps & {
   }) => void;
   onTextSelected?: (event: { nativeEvent: { text: string; pageIndex: number; rects: { x: number; y: number; width: number; height: number }[] } }) => void;
   onDefineSelection?: (event: { nativeEvent: { text: string; pageIndex: number } }) => void;
+  /** Shows translateLabel in the selection menu (Android also needs translateEnabled). */
+  onTranslateSelection?: (event: { nativeEvent: { text: string; pageIndex: number } }) => void;
+  translateLabel?: string;
+  translateEnabled?: boolean;
   onScroll?: (event: { nativeEvent: { offsetY: number } }) => void;
   selectionActive?: boolean;
   defineLabel?: string;
@@ -1499,6 +1503,12 @@ export class WebViewDocumentEngine extends BaseDocumentEngine {
     return this.request("epub-turn-page", {direction, documentSessionId:this.documentSessionId}).then(() => undefined);
   }
 
+  /** Whole paragraphs that touch the EPUB page on screen, in reading order. */
+  async getEpubVisibleParagraphs(): Promise<string[]> {
+    const result = await this.request("epub-visible-paragraphs", {documentSessionId:this.documentSessionId});
+    return Array.isArray(result) ? result.filter((item): item is string => typeof item === "string") : [];
+  }
+
   setZoom(zoom: number): void {
     this.zoom = Math.max(0.5, Math.min(4.0, zoom));
     void this.request("set-zoom", { zoom: this.zoom });
@@ -1990,6 +2000,11 @@ export class MobileDocumentEngine extends BaseDocumentEngine {
   turnEpubPage(direction: -1 | 1): Promise<void> {
     const engine = this.activeEngine as DocumentEngine & {turnEpubPage?:(direction:-1|1)=>Promise<void>};
     return engine.turnEpubPage?.(direction) ?? Promise.resolve();
+  }
+
+  getEpubVisibleParagraphs(): Promise<string[]> {
+    const engine = this.activeEngine as DocumentEngine & {getEpubVisibleParagraphs?:()=>Promise<string[]>};
+    return engine.getEpubVisibleParagraphs?.() ?? Promise.resolve([]);
   }
 
   setZoom(zoom: number): void {

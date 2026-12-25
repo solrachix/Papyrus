@@ -65,6 +65,7 @@ type Strings = {
   copy: string;
   selectAll: string;
   define: string;
+  translate: string;
   defineSingleWordHint: string;
   annotate: string;
   annotationHighlight: string;
@@ -210,6 +211,7 @@ const STRINGS: Record<Locale, Strings> = {
     copy: "Copy",
     selectAll: "Select all",
     define: "Define",
+    translate: "Translate",
     defineSingleWordHint: "Select a single word to define.",
     annotate: "Annotate",
     annotationHighlight: "Highlight",
@@ -353,6 +355,7 @@ const STRINGS: Record<Locale, Strings> = {
     copy: "Copiar",
     selectAll: "Selecionar tudo",
     define: "Definir",
+    translate: "Traduzir",
     defineSingleWordHint: "Selecione apenas uma palavra para definir.",
     annotate: "Anotar",
     annotationHighlight: "Destacar",
