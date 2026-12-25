@@ -45,6 +45,7 @@ export type NativeSheetProps = {
   sheetTheme?: ReaderSheetTheme;
   sheetPalette?: ReaderSheetPalette;
   maxHeight?: number | string;
+  hasTextInput?: boolean;
   title?: string;
   closeAccessibilityLabel?: string;
   showHeader?: boolean;
@@ -90,6 +91,7 @@ export function NativeSheet({
   sheetTheme,
   sheetPalette,
   maxHeight,
+  hasTextInput = false,
   title,
   closeAccessibilityLabel = "Close sheet",
   showHeader = false,
@@ -216,8 +218,9 @@ export function NativeSheet({
       animationType="none"
       transparent
       // Android: down behind the navigation bar, no see-through strip under the sheet.
-      statusBarTranslucent
-      navigationBarTranslucent
+      // A sheet with a text field keeps the window that shrinks for the keyboard.
+      statusBarTranslucent={!hasTextInput}
+      navigationBarTranslucent={!hasTextInput}
       visible={rendered}
       onDismiss={onDismiss}
       onRequestClose={onClose}
