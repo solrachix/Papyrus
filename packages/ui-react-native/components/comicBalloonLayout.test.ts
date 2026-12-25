@@ -59,6 +59,12 @@ describe("translated text in the balloon", () => {
     expect(short.fontSize).toBe(34);
     expect(long.fontSize).toBeLessThan(short.fontSize);
   });
+  it("keeps the lines on one axis when the last rows lean to a side", () => {
+    const leaning = Array.from({ length: 48 }, (_, row) => (row < 30 ? [0.1, 0.9] : [0.3, 0.9])).flat();
+    const { lines } = layoutBalloonText("Cenoura! Você é tão fofo por ter pensado em me trazer ao concurso!", leaning, size)!;
+    const centres = lines.map((line) => line.x + line.width / 2);
+    expect(Math.max(...centres) - Math.min(...centres)).toBeLessThan(1);
+  });
   it("gives up when the text cannot fit or there is no room", () => {
     expect(layoutBalloonText("palavra ".repeat(300), oval, size)).toBeNull();
     expect(layoutBalloonText("Olá", new Array(96).fill(0), size)).toBeNull();

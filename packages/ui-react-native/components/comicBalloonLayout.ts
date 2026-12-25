@@ -41,6 +41,8 @@ const MIN_FONT = 10;
 const LINE_HEIGHT = 1.18;
 /** A slice counts as part of the body of the balloon, not of its tail, from here. */
 const BODY_WIDTH = 0.45;
+/** How much of the free width a line must keep to stay on the axis of the others. */
+const CENTRED_WIDTH = 0.6;
 
 /** Width of the text in ems, rounded up: the font is the system's, in bold. */
 export const estimateTextWidth = (text: string): number => {
@@ -89,6 +91,14 @@ export const layoutBalloonText = (
   const top = body.from * slice;
   const bottom = body.to * slice;
   const middle = (top + bottom) / 2;
+  // Every line is centred on the same axis, unless the balloon is too lopsided there.
+  let axis = 0;
+  let room = 0;
+  for (let row = body.from; row < body.to; row += 1) {
+    axis += ((left(row) + right(row)) / 2) * wide(row);
+    room += wide(row);
+  }
+  axis /= room;
 
   const place = (fontSize: number, count: number): BalloonTextLine[] | null => {
     const lineHeight = fontSize * LINE_HEIGHT;
@@ -104,6 +114,11 @@ export const layoutBalloonText = (
       for (let row = Math.max(0, Math.floor((y + lineHeight * 0.08) / slice)); row <= last; row += 1) {
         from = Math.max(from, left(row));
         to = Math.min(to, right(row));
+      }
+      const half = Math.min(axis - from, to - axis);
+      if (half * 2 >= (to - from) * CENTRED_WIDTH) {
+        from = axis - half;
+        to = axis + half;
       }
       const width = (to - from) * size.width;
       let content = "";
