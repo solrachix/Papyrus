@@ -4,6 +4,10 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.Matrix;
+import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
+import android.net.Uri;
 import android.os.SystemClock;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
@@ -24,6 +28,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.facebook.react.bridge.Arguments;
 import com.facebook.react.bridge.ReactContext;
+import com.facebook.react.uimanager.PixelUtil;
 import com.facebook.react.uimanager.events.RCTEventEmitter;
 
 import java.util.concurrent.ExecutorService;
@@ -51,6 +56,11 @@ public final class PapyrusComicDocumentView extends FrameLayout {
   private String readingDirection = "ltr";
   private String pageTheme = "normal";
   private float zoom = 1f;
+  private boolean balloonZoom;
+  private int balloonToken;
+  /** What the last tap waits for: nothing, its search, or a balloon that was not found. */
+  private static final int TAP_FREE = 0, TAP_SEARCHING = 1, TAP_CONFIRMED = 2, TAP_TAKEN = 3;
+  private int tapSearch = TAP_FREE;
   private long lastPageEvent;
   private final ScaleGestureDetector scaleDetector;
   private final GestureDetector tapDetector;
@@ -88,7 +98,14 @@ public final class PapyrusComicDocumentView extends FrameLayout {
     });
     tapDetector = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
       @Override public boolean onDown(MotionEvent event) { return true; }
+      // The balloon does not wait to know that no second tap is coming; the page tap does.
+      @Override public boolean onSingleTapUp(MotionEvent event) {
+        tapSearch = TAP_FREE;
+        if (balloonZoom && pageCount > 0 && !scaleDetector.isInProgress() && openBalloon(event.getX(), event.getY())) tapSearch = TAP_SEARCHING;
+        return false;
+      }
       @Override public boolean onDoubleTap(MotionEvent event) {
+        balloonToken++;
         if (scaleDetector.isInProgress()) return false;
         zoomFrame.clear();
         applyZoom(zoom > 1.05f ? 1f : 2f, event.getX(), event.getY());
@@ -97,7 +114,8 @@ public final class PapyrusComicDocumentView extends FrameLayout {
       }
       @Override public boolean onSingleTapConfirmed(MotionEvent event) {
         if (scaleDetector.isInProgress() || pageCount <= 0) return false;
-        emitPageTap();
+        if (tapSearch == TAP_FREE) emitPageTap();
+        else if (tapSearch == TAP_SEARCHING) tapSearch = TAP_CONFIRMED;
         return true;
       }
     });
@@ -229,6 +247,81 @@ public final class PapyrusComicDocumentView extends FrameLayout {
     return closest;
   }
 
+  public void setBalloonZoom(boolean value) { balloonZoom = value; balloonToken++; }
+
+  /** Looks for a balloon under the tap. False when the tap is not on a page. */
+  private boolean openBalloon(float x, float y) {
+    if (engineId == null) return false;
+    for (int i = recyclerView.getChildCount() - 1; i >= 0; i--) {
+      RecyclerView.ViewHolder candidate = recyclerView.getChildViewHolder(recyclerView.getChildAt(i));
+      int page = candidate.getBindingAdapterPosition();
+      if (!(candidate instanceof ComicHolder) || page == RecyclerView.NO_POSITION) continue;
+      ComicHolder holder = (ComicHolder) candidate;
+      Matrix toView = pageToView(holder.image);
+      Matrix toPage = new Matrix();
+      if (toView == null || !toView.invert(toPage)) continue;
+      float[] tap = {x, y};
+      toPage.mapPoints(tap);
+      if (tap[0] < 0 || tap[0] > 1 || tap[1] < 0 || tap[1] > 1) continue;
+      final int token = ++balloonToken;
+      final int bind = holder.bindToken;
+      final String id = engineId;
+      final int docGeneration = generation;
+      final Context context = getContext().getApplicationContext();
+      DECODE_EXECUTOR.execute(() -> {
+        PapyrusComicBalloonReader.Balloon found = null;
+        try {
+          String path = PapyrusComicArchiveNative.extractPage(id, docGeneration, page);
+          found = PapyrusComicBalloonReader.read(context, path, tap[0], tap[1]);
+        } catch (Throwable ignored) {
+          // The page itself reports what it cannot show; here the tap stays a plain tap.
+        }
+        final PapyrusComicBalloonReader.Balloon balloon = found;
+        post(() -> {
+          if (token != balloonToken || holder.bindToken != bind || docGeneration != generation || !id.equals(engineId)) return;
+          Matrix current = balloon == null ? null : pageToView(holder.image);
+          if (current == null) {
+            boolean confirmed = tapSearch == TAP_CONFIRMED;
+            tapSearch = TAP_FREE;
+            if (confirmed) emitPageTap();
+            return;
+          }
+          tapSearch = TAP_TAKEN;
+          RectF bounds = new RectF(balloon.bounds);
+          current.mapRect(bounds);
+          emitBalloon(page + 1, balloon, bounds);
+        });
+      });
+      return true;
+    }
+    return false;
+  }
+
+  /** From page fractions (0..1) to this view, through zoom, pan and scroll. */
+  private Matrix pageToView(ImageView image) {
+    Drawable drawable = image.getDrawable();
+    if (drawable == null || drawable.getIntrinsicWidth() <= 0 || drawable.getIntrinsicHeight() <= 0 ||
+        image.getWidth() <= 0 || image.getHeight() <= 0) return null;
+    float width = image.getWidth(), height = image.getHeight();
+    if (image.getScaleType() != ImageView.ScaleType.FIT_XY) {
+      float scale = Math.min(width / drawable.getIntrinsicWidth(), height / drawable.getIntrinsicHeight());
+      width = drawable.getIntrinsicWidth() * scale;
+      height = drawable.getIntrinsicHeight() * scale;
+    }
+    Matrix matrix = new Matrix();
+    matrix.setScale(width, height);
+    matrix.postTranslate((image.getWidth() - width) / 2f, (image.getHeight() - height) / 2f);
+    View view = image;
+    while (view != this) {
+      matrix.postConcat(view.getMatrix());
+      if (!(view.getParent() instanceof View)) return null;
+      View parent = (View) view.getParent();
+      matrix.postTranslate(view.getLeft() - parent.getScrollX(), view.getTop() - parent.getScrollY());
+      view = parent;
+    }
+    return matrix;
+  }
+
   public void setPageTheme(String value) { pageTheme = value == null ? "normal" : value; applyTheme(); }
 
   @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
@@ -320,6 +413,20 @@ public final class PapyrusComicDocumentView extends FrameLayout {
     com.facebook.react.bridge.WritableMap payload = Arguments.createMap();
     payload.putInt("page", currentPage);
     context.getJSModule(RCTEventEmitter.class).receiveEvent(getId(), "onPageTap", payload);
+  }
+  private void emitBalloon(int page, PapyrusComicBalloonReader.Balloon balloon, RectF bounds) {
+    ReactContext context = (ReactContext) getContext();
+    com.facebook.react.bridge.WritableMap payload = Arguments.createMap();
+    payload.putInt("page", page);
+    payload.putString("uri", Uri.fromFile(balloon.picture).toString());
+    payload.putInt("pictureWidth", balloon.width);
+    payload.putInt("pictureHeight", balloon.height);
+    payload.putBoolean("shaped", balloon.shaped);
+    payload.putDouble("x", PixelUtil.toDIPFromPixel(bounds.left));
+    payload.putDouble("y", PixelUtil.toDIPFromPixel(bounds.top));
+    payload.putDouble("width", PixelUtil.toDIPFromPixel(bounds.width()));
+    payload.putDouble("height", PixelUtil.toDIPFromPixel(bounds.height()));
+    context.getJSModule(RCTEventEmitter.class).receiveEvent(getId(), "onBalloonTap", payload);
   }
   private void emitError(String key, String message, String sourceEngineId, int sourceGeneration) {
     synchronized (emittedErrors) {

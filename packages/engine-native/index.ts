@@ -40,7 +40,7 @@ import {
 } from "@papyrus-sdk/types";
 import { inferDocumentType, resolveComicFormat } from "./documentType";
 import { resolvePapyrusNativeModule } from "./nativeModuleResolution";
-import { isNativeViewManagerRegistered } from "./nativeViewAvailability";
+import { isNativeViewManagerRegistered, nativeViewHasProp } from "./nativeViewAvailability";
 import { clampTextOffset } from "./nativeTextModel";
 import { resolveNativeMobileDocumentRoute } from "./nativeDocumentRoute";
 
@@ -241,6 +241,15 @@ const normalizeNativeDestination = (
   return null;
 };
 
+/** A balloon picture whose letters were painted over with its own paper. */
+export type BlankComicBalloon = {
+  uri: string;
+  /** Left and right limits of the free paper in each horizontal slice, as fractions of the width; 0 and 0 when full. */
+  rows: number[];
+  /** Colour of the paper, `#rrggbb`. */
+  paper: string;
+};
+
 type NativeEngineModule = {
   createEngine?: () => string;
   isTablet?: () => boolean;
@@ -254,6 +263,7 @@ type NativeEngineModule = {
   suspendDocument?: (engineId: string) => Promise<boolean>;
   generateThumbnail?: (options: Record<string, unknown>) => Promise<PapyrusThumbnail>;
   resumeDocument?: (engineId: string) => Promise<boolean>;
+  blankComicBalloon?: (uri: string) => Promise<BlankComicBalloon | null>;
   renderPage?: (
     engineId: string,
     pageIndex: number,
@@ -377,6 +387,10 @@ export type PapyrusPdfViewerViewProps = ViewProps & {
   }) => void;
   onTextSelected?: (event: { nativeEvent: { text: string; pageIndex: number; rects: { x: number; y: number; width: number; height: number }[] } }) => void;
   onDefineSelection?: (event: { nativeEvent: { text: string; pageIndex: number } }) => void;
+  /** Shows translateLabel in the selection menu (Android also needs translateEnabled). */
+  onTranslateSelection?: (event: { nativeEvent: { text: string; pageIndex: number } }) => void;
+  translateLabel?: string;
+  translateEnabled?: boolean;
   onScroll?: (event: { nativeEvent: { offsetY: number } }) => void;
   selectionActive?: boolean;
   defineLabel?: string;
@@ -434,7 +448,24 @@ export type PapyrusComicDocumentViewProps = ViewProps & {
   zoom?: number;
   pageTheme?: PageTheme;
   onPageChanged?: (event: { nativeEvent: { page: number } }) => void;
+  /** Looks for a speech balloon under each tap: `onBalloonTap` when there is one, `onPageTap` otherwise. */
+  balloonZoom?: boolean;
   onPageTap?: (event: { nativeEvent: { page: number } }) => void;
+  /** `x`, `y`, `width` and `height` place the balloon in this view; `uri` is its picture, valid until the next one. */
+  onBalloonTap?: (event: {
+    nativeEvent: {
+      page: number;
+      uri: string;
+      pictureWidth: number;
+      pictureHeight: number;
+      /** The picture is cut along the outline of the balloon, with a transparent background. */
+      shaped?: boolean;
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    };
+  }) => void;
   onZoomChanged?: (event: { nativeEvent: { zoom: number } }) => void;
   onError?: (event: { nativeEvent: { message: string } }) => void;
 };
@@ -602,6 +633,16 @@ export const isPapyrusTextDocumentViewAvailable = (): boolean =>
   papyrusTextDocumentView !== null;
 export const isPapyrusComicDocumentViewAvailable = (): boolean =>
   papyrusComicDocumentView !== null;
+/** Whether this build can enlarge comic balloons; older native code ignores `balloonZoom`. */
+export const isComicBalloonZoomSupported = (): boolean =>
+  papyrusComicDocumentView !== null &&
+  nativeViewHasProp(UIManager, PAPYRUS_COMIC_DOCUMENT_VIEW_NAME, "balloonZoom");
+/**
+ * Takes the letters out of the picture of `onBalloonTap`, so another text can go
+ * there. Null when they cannot be told from the art, or in older native code.
+ */
+export const blankComicBalloon = async (uri: string): Promise<BlankComicBalloon | null> =>
+  (await resolveNativeModule()?.blankComicBalloon?.(uri)) ?? null;
 export const PapyrusTextDocumentView =
   papyrusTextDocumentView ?? unavailablePapyrusPdfDocumentView;
 export const PapyrusComicDocumentView =
@@ -1499,6 +1540,12 @@ export class WebViewDocumentEngine extends BaseDocumentEngine {
     return this.request("epub-turn-page", {direction, documentSessionId:this.documentSessionId}).then(() => undefined);
   }
 
+  /** Whole paragraphs that touch the EPUB page on screen, in reading order. */
+  async getEpubVisibleParagraphs(): Promise<string[]> {
+    const result = await this.request("epub-visible-paragraphs", {documentSessionId:this.documentSessionId});
+    return Array.isArray(result) ? result.filter((item): item is string => typeof item === "string") : [];
+  }
+
   setZoom(zoom: number): void {
     this.zoom = Math.max(0.5, Math.min(4.0, zoom));
     void this.request("set-zoom", { zoom: this.zoom });
@@ -1990,6 +2037,11 @@ export class MobileDocumentEngine extends BaseDocumentEngine {
   turnEpubPage(direction: -1 | 1): Promise<void> {
     const engine = this.activeEngine as DocumentEngine & {turnEpubPage?:(direction:-1|1)=>Promise<void>};
     return engine.turnEpubPage?.(direction) ?? Promise.resolve();
+  }
+
+  getEpubVisibleParagraphs(): Promise<string[]> {
+    const engine = this.activeEngine as DocumentEngine & {getEpubVisibleParagraphs?:()=>Promise<string[]>};
+    return engine.getEpubVisibleParagraphs?.() ?? Promise.resolve([]);
   }
 
   setZoom(zoom: number): void {

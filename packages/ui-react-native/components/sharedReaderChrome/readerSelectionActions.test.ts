@@ -13,6 +13,7 @@ describe("shared reader selection actions", () => {
       underline: "underline",
       note: "note",
       consult: "consult",
+      translate: "translate",
     });
   });
 
@@ -27,6 +28,12 @@ describe("shared reader selection actions", () => {
     expect(getReaderSelectionActionOptions("en").map(action => action.id)).toEqual([
       "copy", "highlight", "underline", "note", "consult",
     ]);
+  });
+
+  it("offers Translate only to hosts that ask for it", () => {
+    expect(getReaderSelectionActionOptions("pt-BR").some(action => action.id === "translate")).toBe(false);
+    expect(getReaderSelectionActionOptions("pt-BR", {translate: true}).at(-1)).toEqual({id: "translate", label: "Traduzir"});
+    expect(normalizeReaderSelectionActionId("translate")).toBe("translate");
   });
 
   it("accepts older Papyrus menu IDs while exposing shared IDs", () => {

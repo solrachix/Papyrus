@@ -22,6 +22,13 @@ describe('EPUB selection menu',()=>{
    fireEvent.click(screen.getByRole('button',{name:label}));expect(onAction).toHaveBeenLastCalledWith(action);
   }
  });
+ it('shows Traduzir only when the host can translate',()=>{
+  const onAction=vi.fn();
+  const {rerender}=render(<EpubSelectionMenu {...base} canConsult onHighlight={vi.fn()} onAction={onAction}/>);
+  expect(screen.queryByRole('button',{name:'Traduzir'})).toBeNull();
+  rerender(<EpubSelectionMenu {...base} canConsult canTranslate onHighlight={vi.fn()} onAction={onAction}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Traduzir'}));expect(onAction).toHaveBeenCalledWith('translate');
+ });
  it('hides Consultar when define is unavailable and renders nothing off-screen',()=>{
   const {rerender}=render(<EpubSelectionMenu {...base} canConsult={false} onHighlight={vi.fn()} onAction={vi.fn()}/>);
   expect(screen.queryByRole('button',{name:'Consultar'})).toBeNull();

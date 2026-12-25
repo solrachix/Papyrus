@@ -7,6 +7,7 @@ export const READER_SELECTION_ACTIONS = {
   underline: "underline",
   note: "note",
   consult: "consult",
+  translate: "translate",
 } as const;
 
 export type ReaderSelectionActionId =
@@ -17,9 +18,13 @@ export interface ReaderSelectionActionOption {
   label: string;
 }
 
-/** Shared action IDs keep Papyrus WebView and native EPUB engines in sync. */
+/**
+ * Shared action IDs keep Papyrus WebView and native EPUB engines in sync.
+ * Translate is opt-in: only hosts that can translate ask for it.
+ */
 export function getReaderSelectionActionOptions(
   locale: Locale | undefined,
+  { translate = false }: { translate?: boolean } = {},
 ): ReaderSelectionActionOption[] {
   const strings = getStrings(locale);
   return [
@@ -31,6 +36,7 @@ export function getReaderSelectionActionOptions(
       id: READER_SELECTION_ACTIONS.consult,
       label: locale === "pt-BR" ? "Consultar" : strings.define,
     },
+    ...(translate ? [{ id: READER_SELECTION_ACTIONS.translate, label: strings.translate }] : []),
   ];
 }
 
@@ -43,6 +49,7 @@ export function normalizeReaderSelectionActionId(
     case "underline":
     case "note":
     case "consult":
+    case "translate":
       return action;
     case "comment":
       return READER_SELECTION_ACTIONS.note;

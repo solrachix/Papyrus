@@ -205,6 +205,7 @@ export function SearchOverlay({ engine, documentType, visible, onClose }: Search
   return (
     <>
       <NativeSheet
+        hasTextInput
         visible={!navigating}
         onClose={handleClose}
         sheetTheme={toReaderSheetTheme(pageTheme)}

@@ -65,6 +65,7 @@ type Strings = {
   copy: string;
   selectAll: string;
   define: string;
+  translate: string;
   defineSingleWordHint: string;
   annotate: string;
   annotationHighlight: string;
@@ -88,6 +89,14 @@ type Strings = {
   comicLtr: string;
   comicRtl: string;
   comicPageError: string;
+  comicSeeOriginal: string;
+  comicSeeTranslation: string;
+  comicTranslating: string;
+  comicDownloadingLanguage: string;
+  comicDownloadingHint: string;
+  comicTryAgain: string;
+  comicQuote: string;
+  comicNote: string;
   selectionActions: string;
   consult: string;
   colorYellow: string;
@@ -210,6 +219,7 @@ const STRINGS: Record<Locale, Strings> = {
     copy: "Copy",
     selectAll: "Select all",
     define: "Define",
+    translate: "Translate",
     defineSingleWordHint: "Select a single word to define.",
     annotate: "Annotate",
     annotationHighlight: "Highlight",
@@ -233,6 +243,14 @@ const STRINGS: Record<Locale, Strings> = {
     comicLtr: "Left to right",
     comicRtl: "Right to left / Manga",
     comicPageError: "This comic page could not be displayed.",
+    comicSeeOriginal: "See original",
+    comicSeeTranslation: "See translation",
+    comicTranslating: "Translating…",
+    comicDownloadingLanguage: "Downloading",
+    comicDownloadingHint: "Getting the language, first time only",
+    comicTryAgain: "Try again",
+    comicQuote: "Quote",
+    comicNote: "Note",
     selectionActions: "Selection actions",
     consult: "Look up",
     colorYellow: "Yellow",
@@ -353,6 +371,7 @@ const STRINGS: Record<Locale, Strings> = {
     copy: "Copiar",
     selectAll: "Selecionar tudo",
     define: "Definir",
+    translate: "Traduzir",
     defineSingleWordHint: "Selecione apenas uma palavra para definir.",
     annotate: "Anotar",
     annotationHighlight: "Destacar",
@@ -376,6 +395,14 @@ const STRINGS: Record<Locale, Strings> = {
     comicLtr: "Esquerda para direita",
     comicRtl: "Direita para esquerda / Mangá",
     comicPageError: "Não foi possível exibir esta página do quadrinho.",
+    comicSeeOriginal: "Ver original",
+    comicSeeTranslation: "Ver tradução",
+    comicTranslating: "Traduzindo…",
+    comicDownloadingLanguage: "Baixando",
+    comicDownloadingHint: "Baixando o idioma, só na primeira vez",
+    comicTryAgain: "Tentar de novo",
+    comicQuote: "Citar",
+    comicNote: "Anotar",
     selectionActions: "Ações da seleção",
     consult: "Consultar",
     colorYellow: "Amarelo",

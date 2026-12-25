@@ -99,6 +99,7 @@ public class PapyrusPdfViewerViewManager extends SimpleViewManager<PapyrusPdfVie
         )
       )
       .put("onDefineSelection", com.facebook.react.common.MapBuilder.of("phasedRegistrationNames", com.facebook.react.common.MapBuilder.of("bubbled", "onDefineSelection")))
+      .put("onTranslateSelection", com.facebook.react.common.MapBuilder.of("phasedRegistrationNames", com.facebook.react.common.MapBuilder.of("bubbled", "onTranslateSelection")))
       .put("onAnnotateSelection", com.facebook.react.common.MapBuilder.of("phasedRegistrationNames", com.facebook.react.common.MapBuilder.of("bubbled", "onAnnotateSelection")))
       .build();
   }
@@ -120,6 +121,10 @@ public class PapyrusPdfViewerViewManager extends SimpleViewManager<PapyrusPdfVie
   public void setDefineSelectionMode(PapyrusPdfViewerView view, String mode) { view.setDefineSelectionMode(mode); }
   @ReactProp(name = "defineEnabled")
   public void setDefineEnabled(PapyrusPdfViewerView view, boolean enabled) { view.setDefineEnabled(enabled); }
+  @ReactProp(name = "translateLabel")
+  public void setTranslateLabel(PapyrusPdfViewerView view, String label) { view.setTranslateLabel(label); }
+  @ReactProp(name = "translateEnabled")
+  public void setTranslateEnabled(PapyrusPdfViewerView view, boolean enabled) { view.setTranslateEnabled(enabled); }
 
   @ReactProp(name = "engineId")
   public void setEngineId(PapyrusPdfViewerView view, String engineId) {

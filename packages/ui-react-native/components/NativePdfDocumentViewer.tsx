@@ -15,6 +15,7 @@ type NativePdfDocumentViewerProps = {
   maxPageWidth?: number;
   onTextSelected?: (payload: { text: string; pageIndex: number }) => void;
   onDefineSelection?: (payload: { text: string; pageIndex: number }) => void;
+  onTranslateSelection?: (payload: { text: string; pageIndex: number }) => void;
   defineSelectionMode?: "selection" | "single-word";
 };
 
@@ -24,6 +25,7 @@ export default function NativePdfDocumentViewer({
   maxPageWidth,
   onTextSelected,
   onDefineSelection,
+  onTranslateSelection,
   defineSelectionMode,
 }: NativePdfDocumentViewerProps) {
   const implementation = resolveNativePdfViewerImplementation(
@@ -38,6 +40,7 @@ export default function NativePdfDocumentViewer({
         maxPageWidth={maxPageWidth}
         onTextSelected={onTextSelected}
         onDefineSelection={onDefineSelection}
+        onTranslateSelection={onTranslateSelection}
         defineSelectionMode={defineSelectionMode}
       />
     );
@@ -51,6 +54,7 @@ export default function NativePdfDocumentViewer({
         maxPageWidth={maxPageWidth}
         onTextSelected={onTextSelected}
         onDefineSelection={onDefineSelection}
+        onTranslateSelection={onTranslateSelection}
         defineSelectionMode={defineSelectionMode}
       />
     );

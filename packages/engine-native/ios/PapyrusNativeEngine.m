@@ -13,6 +13,7 @@ static const unsigned long long kPapyrusMaximumComicArchiveBytes = 512ULL * 1024
 #import "PapyrusEngineStore.h"
 #import "PapyrusPageView.h"
 #import "PapyrusTextStore.h"
+#import "PapyrusComicDocumentView.h"
 #import "../vendor/libarchive/PapyrusComicArchive.h"
 
 static BOOL PapyrusIsWordCharacter(unichar value) {
@@ -459,6 +460,18 @@ static NSData *PapyrusDataFromComicSource(NSDictionary *source, NSError **error)
     return data;
   }
   return nil;
+}
+
+RCT_EXPORT_METHOD(blankComicBalloon:(NSString *)uri
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject) {
+  #pragma unused(reject)
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    @autoreleasepool {
+      NSURL *url = [NSURL URLWithString:uri];
+      resolve((url ? PapyrusComicBlankBalloon(url) : nil) ?: [NSNull null]);
+    }
+  });
 }
 
 RCT_EXPORT_METHOD(loadComic:(NSString *)engineId

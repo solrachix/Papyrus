@@ -41,6 +41,7 @@ export function PageJumpModal({
 
   return (
     <NativeSheet
+      hasTextInput
       visible={visible}
       onClose={onClose}
       isDark={isDark}

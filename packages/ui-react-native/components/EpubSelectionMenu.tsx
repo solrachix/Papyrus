@@ -2,13 +2,13 @@ import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Locale } from "@papyrus-sdk/types";
 import { getStrings } from "../mobileStrings";
-import { IconBookOpen, IconComment, IconCopy, IconStrikeout, IconUnderline } from "../icons";
+import { IconBookOpen, IconComment, IconCopy, IconStrikeout, IconTranslate, IconUnderline } from "../icons";
 import { ANNOTATION_COLORS } from "./annotationColors";
 import type { EpubSelectionRect } from "./epubAnnotationEvents";
 import { getSelectionMenuPosition } from "./epubSelectionMenuLayout";
 import type { ReaderSheetPalette } from "./readerSheetPresentation";
 
-export type EpubSelectionMenuAction = "copy" | "underline" | "strikeout" | "note" | "consult";
+export type EpubSelectionMenuAction = "copy" | "underline" | "strikeout" | "note" | "consult" | "translate";
 
 const ACTION_WIDTH = 60;
 const PADDING = 8;
@@ -16,8 +16,8 @@ const COLOR_ROW_HEIGHT = 40;
 const ACTION_ROW_HEIGHT = 52;
 export const EPUB_SELECTION_MENU_HEIGHT = PADDING * 2 + COLOR_ROW_HEIGHT + ACTION_ROW_HEIGHT + 1;
 
-export const getEpubSelectionMenuActions = (canConsult: boolean): EpubSelectionMenuAction[] =>
-  ["copy", "underline", "strikeout", "note", ...(canConsult ? ["consult" as const] : [])];
+export const getEpubSelectionMenuActions = (canConsult: boolean, canTranslate = false): EpubSelectionMenuAction[] =>
+  ["copy", "underline", "strikeout", "note", ...(canConsult ? ["consult" as const] : []), ...(canTranslate ? ["translate" as const] : [])];
 
 export const getEpubSelectionMenuWidth = (actionCount: number) => PADDING * 2 + actionCount * ACTION_WIDTH;
 
@@ -30,6 +30,7 @@ type Props = {
   locale: Locale | undefined;
   palette: ReaderSheetPalette;
   canConsult: boolean;
+  canTranslate?: boolean;
   onHighlight: (color: string) => void;
   onAction: (action: EpubSelectionMenuAction) => void;
 };
@@ -40,9 +41,9 @@ type Props = {
  * right edge; this menu is clamped inside the reader and anchored to the
  * selection rectangle reported by the runtime.
  */
-export function EpubSelectionMenu({ anchor, container, topInset, bottomInset, locale, palette, canConsult, onHighlight, onAction }: Props) {
+export function EpubSelectionMenu({ anchor, container, topInset, bottomInset, locale, palette, canConsult, canTranslate = false, onHighlight, onAction }: Props) {
   const t = getStrings(locale);
-  const actions = getEpubSelectionMenuActions(canConsult);
+  const actions = getEpubSelectionMenuActions(canConsult, canTranslate);
   const width = Math.min(getEpubSelectionMenuWidth(actions.length), Math.max(0, container.width - 16));
   const position = getSelectionMenuPosition({ anchor, menu: { width, height: EPUB_SELECTION_MENU_HEIGHT }, container, topInset, bottomInset });
   if (!position) return null;
@@ -54,6 +55,7 @@ export function EpubSelectionMenu({ anchor, container, topInset, bottomInset, lo
     strikeout: t.annotationStrikeout,
     note: t.annotationNote,
     consult: t.consult,
+    translate: t.translate,
   };
   const icon = (action: EpubSelectionMenuAction) => {
     switch (action) {
@@ -62,6 +64,7 @@ export function EpubSelectionMenu({ anchor, container, topInset, bottomInset, lo
       case "strikeout": return <IconStrikeout size={20} color={iconColor} />;
       case "note": return <IconComment size={20} color={iconColor} />;
       case "consult": return <IconBookOpen size={20} color={iconColor} />;
+      case "translate": return <IconTranslate size={20} color={iconColor} />;
     }
   };
   return (

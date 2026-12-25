@@ -37,6 +37,8 @@ import {
 type ProgressPillProps = {
   documentType: DocumentType;
   navigationInDock?: boolean;
+  /** Colours of the counter; without it, those of the interface theme. */
+  isDark?: boolean;
   onPress: () => void;
   onOpenPageJump?: () => void;
   onNavigateToPage?: (page: number) => void;
@@ -50,6 +52,7 @@ const clampPercent = (value: number) =>
 export function ProgressPill({
   documentType,
   navigationInDock = false,
+  isDark: isDarkProp,
   onPress,
   onOpenPageJump,
   onNavigateToPage,
@@ -76,7 +79,7 @@ export function ProgressPill({
   const chromeProgress = useNativeInkMotion(chromeVisible, documentType === "epub");
   const chromeMotion = useAnimatedStyle(() => {"worklet";return {opacity:chromeProgress.value};});
   const t = getStrings(locale);
-  const isDark = uiTheme === "dark";
+  const isDark = isDarkProp ?? uiTheme === "dark";
   const offsets = resolveMobileChromeOffsets(usePapyrusSafeAreaInsets());
   const { height: windowHeight } = useWindowDimensions();
   const windowHeightRef = useRef(windowHeight);

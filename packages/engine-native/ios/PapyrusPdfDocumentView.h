@@ -24,6 +24,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSString *selectedAnnotationId;
 @property (nonatomic, assign) BOOL selectionActive;
 @property (nonatomic, copy) NSString *defineLabel;
+@property (nonatomic, copy) NSString *translateLabel;
 // This is a localized label getter, not an Objective-C copy-family method.
 - (NSString *)copyLabel __attribute__((objc_method_family(none)));
 @property (nonatomic, copy) NSString *copyLabel;
@@ -44,6 +45,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) RCTBubblingEventBlock onVisiblePagesChange;
 @property (nonatomic, copy, nullable) RCTBubblingEventBlock onTextSelected;
 @property (nonatomic, copy, nullable) RCTBubblingEventBlock onDefineSelection;
+@property (nonatomic, copy, nullable) RCTBubblingEventBlock onTranslateSelection;
 @property (nonatomic, copy, nullable) RCTBubblingEventBlock onAnnotationCreated;
 @property (nonatomic, copy, nullable) RCTBubblingEventBlock onAnnotationTap;
 @property (nonatomic, copy, nullable) RCTBubblingEventBlock onAnnotationDelete;
