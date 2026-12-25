@@ -215,6 +215,9 @@ export function NativeSheet({
     <ReaderOrientationModal
       animationType="none"
       transparent
+      // Android: down behind the navigation bar, no see-through strip under the sheet.
+      statusBarTranslucent
+      navigationBarTranslucent
       visible={rendered}
       onDismiss={onDismiss}
       onRequestClose={onClose}
