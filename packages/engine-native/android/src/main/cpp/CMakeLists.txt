@@ -92,6 +92,7 @@ if(ANDROID)
 
   add_library(papyrus_comic SHARED
     ${PAPYRUS_LIBARCHIVE_DIR}/PapyrusComicArchive.cpp
+    ${PAPYRUS_LIBARCHIVE_DIR}/PapyrusComicBalloon.cpp
     PapyrusComicArchiveJni.cpp
   )
   papyrus_set_cxx17(papyrus_comic)

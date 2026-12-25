@@ -112,6 +112,10 @@ export interface ViewerProps {
   onDefineSelection?: (payload: { text: string; pageIndex: number }) => void;
   /** Shows "Translate" in the text selection menus (PDF and EPUB). */
   onTranslateSelection?: (payload: { text: string; pageIndex: number }) => void;
+  /** Comics: a tap on a speech balloon enlarges it. Needs `isComicBalloonZoomSupported()`. */
+  comicBalloonZoom?: boolean;
+  /** Comics: shows "Translate" under the enlarged balloon. The host reads the picture and translates it. */
+  onTranslateComicBalloon?: (balloon: { uri: string; page: number }) => void;
   /** Controls which native PDF selections can be sent to the dictionary. */
   defineSelectionMode?: "selection" | "single-word";
   /** Called when the native TXT view selects a UTF-16 range. */
@@ -213,6 +217,8 @@ const Viewer: React.FC<ViewerProps> = ({
   onTextSelected,
   onDefineSelection,
   onTranslateSelection,
+  comicBalloonZoom,
+  onTranslateComicBalloon,
   defineSelectionMode = "selection",
   onTextRangeSelected,
   onDefineTextSelection,
@@ -2269,7 +2275,12 @@ const Viewer: React.FC<ViewerProps> = ({
   if (isNativeComicViewer) {
     return (
       <View style={[styles.container, isDark && styles.containerDark]}>
-        <NativeComicDocumentViewer engine={engine} onPageTap={handlePageTap} />
+        <NativeComicDocumentViewer
+          engine={engine}
+          onPageTap={handlePageTap}
+          balloonZoom={comicBalloonZoom}
+          onTranslateBalloon={onTranslateComicBalloon}
+        />
       </View>
     );
   }

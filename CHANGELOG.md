@@ -6,6 +6,7 @@
 
 - "Translate" in the text selection menus of EPUB and native PDF (Android and iOS). It only shows when the host passes `onTranslateSelection` to `Viewer`; `getReaderSelectionActionOptions(locale, { translate: true })` offers the same action to other EPUB renderers. The host does the translation.
 - `getEpubVisibleParagraphs()` on the mobile engine: the whole paragraphs that touch the EPUB page on screen, in reading order, in both page and scroll modes.
+- Comics (Android and iOS): with `comicBalloonZoom`, a tap on a speech balloon enlarges it over the dimmed page, and `onTranslateComicBalloon` adds "Translate" under it. Off by default; `isComicBalloonZoomSupported()` tells whether the installed native code has it. The balloon is found on the device by one C++ finder shared by both platforms, and taps outside balloons still reach `onPageTap`.
 
 ### Fixed
 

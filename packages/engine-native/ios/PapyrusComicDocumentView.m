@@ -1,6 +1,7 @@
 #import "PapyrusComicDocumentView.h"
 #import "PapyrusComicZoomGeometry.h"
 #import "../vendor/libarchive/PapyrusComicArchive.h"
+#import "../vendor/libarchive/PapyrusComicBalloon.h"
 #import <ImageIO/ImageIO.h>
 #import <math.h>
 #import <os/log.h>
@@ -24,6 +25,112 @@ static NSCache<NSString *, UIImage *> *PapyrusComicImageCache(void) {
     cache.totalCostLimit = 64 * 1024 * 1024;
   });
   return cache;
+}
+
+// The finder was measured at this width; more pixels only make it slower.
+static const size_t PapyrusComicBalloonSearchWidth = 900;
+static const CGFloat PapyrusComicBalloonMaximumPicture = 2048;
+static const double PapyrusComicBalloonMaximumPagePixels = 24000000.0;
+
+// The page as it is in the file, only reduced when it is huge.
+static CGImageRef PapyrusComicCopyBalloonPage(NSString *path) {
+  NSURL *url = [NSURL fileURLWithPath:path];
+  CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
+  if (!source) return NULL;
+  CFDictionaryRef properties = CGImageSourceCopyPropertiesAtIndex(source, 0, NULL);
+  NSDictionary *metadata = properties ? CFBridgingRelease(properties) : @{};
+  double width = [metadata[(id)kCGImagePropertyPixelWidth] doubleValue];
+  double height = [metadata[(id)kCGImagePropertyPixelHeight] doubleValue];
+  if (width < 1 || height < 1 || width > 20000 || height > 20000 || width * height > 80000000.0) {
+    CFRelease(source);
+    return NULL;
+  }
+  double scale = MIN(1.0, sqrt(PapyrusComicBalloonMaximumPagePixels / (width * height)));
+  NSDictionary *options = @{
+    (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+    (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize: @(MAX(1, (NSInteger)ceil(MAX(width, height) * scale))),
+    (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform: @YES,
+  };
+  CGImageRef image = CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)options);
+  CFRelease(source);
+  return image;
+}
+
+// Draws `area` of the page (pixels, top-left origin) at `width` x `height`. When
+// `pixels` is given it receives 0xAARRGGBB values; otherwise the context owns them.
+static CGContextRef PapyrusComicCreateBalloonContext(CGImageRef page, CGRect area, size_t width, size_t height, uint32_t *pixels) {
+  CGImageRef piece = CGImageCreateWithImageInRect(page, area);
+  if (!piece) return NULL;
+  CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
+  CGContextRef context = CGBitmapContextCreate(pixels, width, height, 8, width * 4, colorSpace,
+    (CGBitmapInfo)kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little);
+  CGColorSpaceRelease(colorSpace);
+  if (context) {
+    CGContextSetInterpolationQuality(context, kCGInterpolationMedium);
+    CGContextDrawImage(context, CGRectMake(0, 0, width, height), piece);
+  }
+  CGImageRelease(piece);
+  return context;
+}
+
+// One picture at a time: the previous balloon is already closed.
+static NSURL *PapyrusComicSaveBalloon(UIImage *picture) {
+  NSData *data = UIImageJPEGRepresentation(picture, 0.92);
+  NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
+  if (!data || !caches) return nil;
+  NSString *directory = [caches stringByAppendingPathComponent:@"papyrus-comic-balloon"];
+  NSFileManager *files = NSFileManager.defaultManager;
+  if (![files createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil]) return nil;
+  for (NSString *name in [files contentsOfDirectoryAtPath:directory error:nil]) {
+    [files removeItemAtPath:[directory stringByAppendingPathComponent:name] error:nil];
+  }
+  NSString *path = [directory stringByAppendingPathComponent:[NSString stringWithFormat:@"balloon-%@.jpg", NSUUID.UUID.UUIDString]];
+  return [data writeToFile:path atomically:YES] ? [NSURL fileURLWithPath:path] : nil;
+}
+
+// Finds the balloon under `tap` (page fractions). `bounds` receives page fractions.
+static NSURL *PapyrusComicReadBalloon(NSString *path, CGPoint tap, CGRect *bounds, CGSize *pictureSize) {
+  CGImageRef page = PapyrusComicCopyBalloonPage(path);
+  if (!page) return nil;
+  CGFloat pageWidth = CGImageGetWidth(page), pageHeight = CGImageGetHeight(page);
+  CGFloat tapRow = round(tap.y * pageHeight);
+  CGFloat reach = ceil(pageWidth * PAPYRUS_COMIC_BALLOON_REACH) + 2;
+  CGFloat top = MAX(0, tapRow - reach), bottom = MIN(pageHeight, tapRow + reach);
+  NSURL *url = nil;
+  if (bottom > top) {
+    CGRect band = CGRectMake(0, top, pageWidth, bottom - top);
+    size_t width = MIN((size_t)pageWidth, PapyrusComicBalloonSearchWidth);
+    size_t height = MAX((size_t)1, (size_t)round(band.size.height * width / pageWidth));
+    NSMutableData *pixels = [NSMutableData dataWithLength:width * height * sizeof(uint32_t)];
+    float box[4] = {0, 0, 0, 0};
+    int found = 0;
+    CGContextRef search = pixels ? PapyrusComicCreateBalloonContext(page, band, width, height, pixels.mutableBytes) : NULL;
+    if (search) {
+      CGContextFlush(search);
+      found = papyrus_comic_find_balloon((const uint32_t *)pixels.bytes, (int)width, (int)height,
+        (float)tap.x, (float)((tapRow - top) / band.size.height), box);
+      CGContextRelease(search);
+    }
+    if (found) {
+      CGRect area = CGRectIntersection(CGRectMake(0, 0, pageWidth, pageHeight), CGRectIntegral(CGRectMake(
+        box[0] * pageWidth, top + box[1] * band.size.height,
+        (box[2] - box[0]) * pageWidth, (box[3] - box[1]) * band.size.height)));
+      CGFloat scale = MIN(1.0, PapyrusComicBalloonMaximumPicture / MAX(1, MAX(area.size.width, area.size.height)));
+      size_t pictureWidth = MAX((size_t)1, (size_t)round(area.size.width * scale));
+      size_t pictureHeight = MAX((size_t)1, (size_t)round(area.size.height * scale));
+      CGContextRef drawing = CGRectIsEmpty(area) ? NULL : PapyrusComicCreateBalloonContext(page, area, pictureWidth, pictureHeight, NULL);
+      CGImageRef picture = drawing ? CGBitmapContextCreateImage(drawing) : NULL;
+      if (picture) {
+        url = PapyrusComicSaveBalloon([UIImage imageWithCGImage:picture]);
+        *bounds = CGRectMake(area.origin.x / pageWidth, area.origin.y / pageHeight, area.size.width / pageWidth, area.size.height / pageHeight);
+        *pictureSize = CGSizeMake(pictureWidth, pictureHeight);
+        CGImageRelease(picture);
+      }
+      if (drawing) CGContextRelease(drawing);
+    }
+  }
+  CGImageRelease(page);
+  return url;
 }
 
 @interface PapyrusComicPageCell : UICollectionViewCell
@@ -266,6 +373,7 @@ static NSCache<NSString *, UIImage *> *PapyrusComicImageCache(void) {
 @property (nonatomic, assign) BOOL pendingNavigation;
 @property (nonatomic, assign) CGPoint panOffset;
 @property (nonatomic, assign) CGPoint panGestureStartOffset;
+@property (nonatomic, assign) NSInteger balloonToken;
 - (void)updateContinuousLayoutGeometry;
 - (UICollectionViewLayoutAttributes *)layoutAttributesForItemAtIndexPath:(NSIndexPath *)indexPath;
 - (CGSize)pageSizeAtIndex:(NSInteger)page;
@@ -844,7 +952,80 @@ static NSCache<NSString *, UIImage *> *PapyrusComicImageCache(void) {
   if (recognizer.state != UIGestureRecognizerStateRecognized ||
       self.pinchRecognizer.state == UIGestureRecognizerStateChanged ||
       self.pageCount <= 0) return;
+  if (self.balloonZoom && self.onBalloonTap && [self openBalloonForTap:recognizer]) return;
+  [self emitPageTap];
+}
+
+- (void)emitPageTap {
   if (self.onPageTap) self.onPageTap(@{ @"page": @(self.currentPage) });
+}
+
+- (void)setBalloonZoom:(BOOL)value {
+  _balloonZoom = value;
+  self.balloonToken += 1;
+}
+
+// Where the page picture is drawn inside its image view, before zoom and pan.
+- (CGRect)pageRectInCell:(PapyrusComicPageCell *)cell {
+  CGSize image = cell.imageView.image.size, view = cell.imageView.bounds.size;
+  if (image.width <= 0 || image.height <= 0 || view.width <= 0 || view.height <= 0) return CGRectZero;
+  CGFloat scale = MIN(view.width / image.width, view.height / image.height);
+  CGSize size = CGSizeMake(image.width * scale, image.height * scale);
+  return CGRectMake((view.width - size.width) / 2, (view.height - size.height) / 2, size.width, size.height);
+}
+
+// Looks for a balloon under the tap. NO when the tap is not on a page.
+- (BOOL)openBalloonForTap:(UITapGestureRecognizer *)recognizer {
+  NSString *engineId = self.engineId;
+  NSInteger generation = self.documentGeneration;
+  NSIndexPath *indexPath = [self.collectionView indexPathForItemAtPoint:[recognizer locationInView:self.collectionView]];
+  PapyrusComicPageCell *cell = indexPath ? (PapyrusComicPageCell *)[self.collectionView cellForItemAtIndexPath:indexPath] : nil;
+  if (!cell || engineId.length == 0) return NO;
+  CGRect pageRect = [self pageRectInCell:cell];
+  CGPoint point = [recognizer locationInView:cell.imageView];
+  if (CGRectIsEmpty(pageRect) || !CGRectContainsPoint(pageRect, point)) return NO;
+  CGPoint tap = CGPointMake((point.x - pageRect.origin.x) / pageRect.size.width, (point.y - pageRect.origin.y) / pageRect.size.height);
+  NSInteger pageIndex = [self logicalPageForItem:indexPath.item];
+  NSString *key = cell.representedKey;
+  NSInteger token = self.balloonToken + 1;
+  self.balloonToken = token;
+  __weak typeof(self) weakSelf = self;
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    CGRect bounds = CGRectZero;
+    CGSize pictureSize = CGSizeZero;
+    NSURL *url = nil;
+    @autoreleasepool {
+      char path[4096] = {};
+      char error[512] = {};
+      // The page itself reports what it cannot show; here the tap stays a plain tap.
+      if (papyrus_comic_extract_page(engineId.UTF8String, (int)generation, (int)pageIndex, path, sizeof(path), error, sizeof(error))) {
+        url = PapyrusComicReadBalloon([NSString stringWithUTF8String:path], tap, &bounds, &pictureSize);
+      }
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+      __strong typeof(weakSelf) view = weakSelf;
+      if (!view || view.balloonToken != token || view.documentGeneration != generation ||
+          ![view.engineId isEqualToString:engineId] || ![cell.representedKey isEqualToString:key]) return;
+      CGRect current = [view pageRectInCell:cell];
+      if (!url || !view.onBalloonTap || CGRectIsEmpty(current)) { [view emitPageTap]; return; }
+      CGRect frame = [cell.imageView convertRect:CGRectMake(
+        current.origin.x + bounds.origin.x * current.size.width,
+        current.origin.y + bounds.origin.y * current.size.height,
+        bounds.size.width * current.size.width,
+        bounds.size.height * current.size.height) toView:view];
+      view.onBalloonTap(@{
+        @"page": @(pageIndex + 1),
+        @"uri": url.absoluteString,
+        @"pictureWidth": @(pictureSize.width),
+        @"pictureHeight": @(pictureSize.height),
+        @"x": @(frame.origin.x),
+        @"y": @(frame.origin.y),
+        @"width": @(frame.size.width),
+        @"height": @(frame.size.height),
+      });
+    });
+  });
+  return YES;
 }
 
 - (void)handlePinch:(UIPinchGestureRecognizer *)recognizer {

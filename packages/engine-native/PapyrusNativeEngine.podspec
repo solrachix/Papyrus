@@ -28,6 +28,7 @@ Pod::Spec.new do |s|
   s.source_files = [
     'ios/**/*.{h,m,mm,swift}',
     'vendor/libarchive/PapyrusComicArchive.{h,cpp}',
+    'vendor/libarchive/PapyrusComicBalloon.{h,cpp}',
     'vendor/libarchive/config/PapyrusArchiveConfig.h',
     'vendor/libarchive/libarchive/*.h',
   ] + archive_sources.map { |file| "vendor/libarchive/libarchive/#{file}" }

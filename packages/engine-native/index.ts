@@ -40,7 +40,7 @@ import {
 } from "@papyrus-sdk/types";
 import { inferDocumentType, resolveComicFormat } from "./documentType";
 import { resolvePapyrusNativeModule } from "./nativeModuleResolution";
-import { isNativeViewManagerRegistered } from "./nativeViewAvailability";
+import { isNativeViewManagerRegistered, nativeViewHasProp } from "./nativeViewAvailability";
 import { clampTextOffset } from "./nativeTextModel";
 import { resolveNativeMobileDocumentRoute } from "./nativeDocumentRoute";
 
@@ -438,7 +438,22 @@ export type PapyrusComicDocumentViewProps = ViewProps & {
   zoom?: number;
   pageTheme?: PageTheme;
   onPageChanged?: (event: { nativeEvent: { page: number } }) => void;
+  /** Looks for a speech balloon under each tap: `onBalloonTap` when there is one, `onPageTap` otherwise. */
+  balloonZoom?: boolean;
   onPageTap?: (event: { nativeEvent: { page: number } }) => void;
+  /** `x`, `y`, `width` and `height` place the balloon in this view; `uri` is its picture, valid until the next one. */
+  onBalloonTap?: (event: {
+    nativeEvent: {
+      page: number;
+      uri: string;
+      pictureWidth: number;
+      pictureHeight: number;
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    };
+  }) => void;
   onZoomChanged?: (event: { nativeEvent: { zoom: number } }) => void;
   onError?: (event: { nativeEvent: { message: string } }) => void;
 };
@@ -606,6 +621,10 @@ export const isPapyrusTextDocumentViewAvailable = (): boolean =>
   papyrusTextDocumentView !== null;
 export const isPapyrusComicDocumentViewAvailable = (): boolean =>
   papyrusComicDocumentView !== null;
+/** Whether this build can enlarge comic balloons; older native code ignores `balloonZoom`. */
+export const isComicBalloonZoomSupported = (): boolean =>
+  papyrusComicDocumentView !== null &&
+  nativeViewHasProp(UIManager, PAPYRUS_COMIC_DOCUMENT_VIEW_NAME, "balloonZoom");
 export const PapyrusTextDocumentView =
   papyrusTextDocumentView ?? unavailablePapyrusPdfDocumentView;
 export const PapyrusComicDocumentView =

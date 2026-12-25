@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 import {
   PapyrusComicDocumentView,
@@ -7,6 +7,7 @@ import {
 import { useViewerStore } from "@papyrus-sdk/core";
 import { DocumentEngine } from "@papyrus-sdk/types";
 import { getStrings } from "../mobileStrings";
+import { ComicBalloonOverlay, type ComicBalloon } from "./ComicBalloonOverlay";
 
 type ComicEngineAccess = DocumentEngine & {
   getNativeComicEngineId?: () => string | null;
@@ -17,10 +18,19 @@ type ComicEngineAccess = DocumentEngine & {
 export default function NativeComicDocumentViewer({
   engine,
   onPageTap,
+  balloonZoom = false,
+  onTranslateBalloon,
 }: {
   engine: DocumentEngine;
   onPageTap?: () => void;
+  /** A tap on a speech balloon enlarges it. Other taps still call `onPageTap`. */
+  balloonZoom?: boolean;
+  /** Shows "Translate" under the enlarged balloon; the host reads and translates it. */
+  onTranslateBalloon?: (balloon: { uri: string; page: number }) => void;
 }) {
+  const [balloon, setBalloon] = useState<ComicBalloon | null>(null);
+  const [container, setContainer] = useState({ width: 0, height: 0 });
+  const closeBalloon = useCallback(() => setBalloon(null), []);
   const nativeEngine = engine as ComicEngineAccess;
   const engineId = nativeEngine.getNativeComicEngineId?.() ?? undefined;
   const documentGeneration = nativeEngine.getNativeComicDocumentGeneration?.() ?? 0;
@@ -34,6 +44,11 @@ export default function NativeComicDocumentViewer({
   const readingDirection = useViewerStore((state) => state.comicReadingDirection);
   const setDocumentState = useViewerStore((state) => state.setDocumentState);
   const t = getStrings(locale);
+
+  // The enlarged balloon belongs to what is on screen.
+  useEffect(() => {
+    setBalloon(null);
+  }, [balloonZoom, container.height, container.width, currentPage, documentGeneration, engineId, layoutMode, zoom]);
 
   useEffect(() => {
     if (!engineId || pageCount <= 0) return;
@@ -61,6 +76,11 @@ export default function NativeComicDocumentViewer({
         setDocumentState({ currentPage: page });
       },
       onPageTap: () => onPageTap?.(),
+      balloonZoom,
+      onBalloonTap: (event: Parameters<NonNullable<PapyrusComicDocumentViewProps["onBalloonTap"]>>[0]) => {
+        const { page, uri, x, y, width, height } = event.nativeEvent;
+        setBalloon({ page, uri, x, y, width, height });
+      },
       onZoomChanged: (event: Parameters<NonNullable<PapyrusComicDocumentViewProps["onZoomChanged"]>>[0]) => {
         const nextZoom = Math.max(1, Math.min(5, event.nativeEvent.zoom));
         nativeEngine.setZoom(nextZoom);
@@ -71,6 +91,7 @@ export default function NativeComicDocumentViewer({
       },
     }) satisfies PapyrusComicDocumentViewProps,
     [
+      balloonZoom,
       currentPage,
       documentGeneration,
       engineId,
@@ -88,8 +109,29 @@ export default function NativeComicDocumentViewer({
   );
 
   return (
-    <View style={styles.container}>
+    <View
+      style={styles.container}
+      onLayout={({ nativeEvent: { layout } }) =>
+        setContainer((current) =>
+          current.width === layout.width && current.height === layout.height
+            ? current
+            : { width: layout.width, height: layout.height }
+        )
+      }
+    >
       <PapyrusComicDocumentView {...viewProps} style={StyleSheet.absoluteFill} />
+      {balloon ? (
+        <ComicBalloonOverlay
+          balloon={balloon}
+          container={container}
+          closeLabel={t.close}
+          translateLabel={t.translate}
+          onClose={closeBalloon}
+          onTranslate={
+            onTranslateBalloon ? () => onTranslateBalloon({ uri: balloon.uri, page: balloon.page }) : undefined
+          }
+        />
+      ) : null}
     </View>
   );
 }

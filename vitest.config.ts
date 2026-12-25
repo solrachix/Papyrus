@@ -10,6 +10,10 @@ export default defineConfig({
         __dirname,
         "packages/ui-react/index.ts"
       ),
+      "@papyrus-sdk/engine-native": path.resolve(
+        __dirname,
+        "packages/engine-native/index.ts"
+      ),
       "@papyrus-sdk/engine-pdfjs": path.resolve(
         __dirname,
         "packages/engine-pdfjs/index.ts"

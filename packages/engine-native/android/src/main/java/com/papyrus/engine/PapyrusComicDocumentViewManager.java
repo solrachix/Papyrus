@@ -17,6 +17,7 @@ public final class PapyrusComicDocumentViewManager extends SimpleViewManager<Pap
     return MapBuilder.<String, Object>builder()
       .put("onPageChanged", MapBuilder.of("phasedRegistrationNames", MapBuilder.of("bubbled", "onPageChanged")))
       .put("onPageTap", MapBuilder.of("phasedRegistrationNames", MapBuilder.of("bubbled", "onPageTap")))
+      .put("onBalloonTap", MapBuilder.of("phasedRegistrationNames", MapBuilder.of("bubbled", "onBalloonTap")))
       .put("onZoomChanged", MapBuilder.of("phasedRegistrationNames", MapBuilder.of("bubbled", "onZoomChanged")))
       .put("onError", MapBuilder.of("phasedRegistrationNames", MapBuilder.of("bubbled", "onError")))
       .build();
@@ -29,5 +30,6 @@ public final class PapyrusComicDocumentViewManager extends SimpleViewManager<Pap
   @ReactProp(name="fitMode") public void setFitMode(PapyrusComicDocumentView view, String value) { view.setFitMode(value); }
   @ReactProp(name="readingDirection") public void setReadingDirection(PapyrusComicDocumentView view, String value) { view.setReadingDirection(value); }
   @ReactProp(name="zoom", defaultFloat=1f) public void setZoom(PapyrusComicDocumentView view, float value) { view.setZoom(value); }
+  @ReactProp(name="balloonZoom", defaultBoolean=false) public void setBalloonZoom(PapyrusComicDocumentView view, boolean value) { view.setBalloonZoom(value); }
   @ReactProp(name="pageTheme") public void setPageTheme(PapyrusComicDocumentView view, String value) { view.setPageTheme(value); }
 }
