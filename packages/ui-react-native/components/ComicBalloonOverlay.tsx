@@ -42,6 +42,7 @@ type OverlayStrings = {
   comicSeeTranslation: string;
   comicTranslating: string;
   comicDownloadingLanguage: string;
+  comicDownloadingHint: string;
   comicTryAgain: string;
   comicQuote: string;
   comicNote: string;
@@ -156,12 +157,14 @@ export function ComicBalloonOverlay({
     if (message?.retry) onTranslate?.({ uri, page });
     else onTranslatedChange(!wanted);
   };
+  // Everything is here and being unpacked: the last stretch is no longer a download.
+  const downloading = waiting && answer?.status === "loading" && Boolean(answer.downloading) && !((answer.progress ?? 0) >= 1);
   const percent =
-    answer?.status === "loading" && answer.downloading && typeof answer.progress === "number"
-      ? ` ${Math.round(Math.min(1, Math.max(0, answer.progress)) * 100)}%`
+    downloading && answer?.status === "loading" && typeof answer.progress === "number"
+      ? ` ${Math.round(Math.max(0, answer.progress) * 100)}%`
       : "";
   const translateLabel = waiting
-    ? answer?.status === "loading" && answer.downloading
+    ? downloading
       ? `${strings.comicDownloadingLanguage}${percent || "…"}`
       : strings.comicTranslating
     : message?.retry
@@ -273,6 +276,7 @@ export function ComicBalloonOverlay({
             />
           ) : null}
         </View>
+        {downloading ? <Text style={styles.hint}>{strings.comicDownloadingHint}</Text> : null}
       </Animated.View>
     </View>
   );
@@ -317,6 +321,7 @@ const styles = StyleSheet.create({
   message: { maxWidth: 420, borderRadius: 16, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: "#ffffff" },
   messageText: { color: "#111827", fontSize: 16, lineHeight: 22, textAlign: "center" },
   actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8 },
+  hint: { color: "#ffffff", fontSize: 13, lineHeight: 18, textAlign: "center" },
   action: {
     minHeight: ACTION_HEIGHT,
     flexDirection: "row",

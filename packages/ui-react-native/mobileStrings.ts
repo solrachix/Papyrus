@@ -93,6 +93,7 @@ type Strings = {
   comicSeeTranslation: string;
   comicTranslating: string;
   comicDownloadingLanguage: string;
+  comicDownloadingHint: string;
   comicTryAgain: string;
   comicQuote: string;
   comicNote: string;
@@ -245,7 +246,8 @@ const STRINGS: Record<Locale, Strings> = {
     comicSeeOriginal: "See original",
     comicSeeTranslation: "See translation",
     comicTranslating: "Translating…",
-    comicDownloadingLanguage: "Downloading language",
+    comicDownloadingLanguage: "Downloading",
+    comicDownloadingHint: "Getting the language, first time only",
     comicTryAgain: "Try again",
     comicQuote: "Quote",
     comicNote: "Note",
@@ -396,7 +398,8 @@ const STRINGS: Record<Locale, Strings> = {
     comicSeeOriginal: "Ver original",
     comicSeeTranslation: "Ver tradução",
     comicTranslating: "Traduzindo…",
-    comicDownloadingLanguage: "Baixando o idioma",
+    comicDownloadingLanguage: "Baixando",
+    comicDownloadingHint: "Baixando o idioma, só na primeira vez",
     comicTryAgain: "Tentar de novo",
     comicQuote: "Citar",
     comicNote: "Anotar",

@@ -88,7 +88,7 @@ describe("comic balloon in the native viewer", () => {
     expect(onTranslateBalloon).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Traduzir" }));
     rerender(view({ uri: "file:///balloon.jpg", status: "loading", downloading: true, progress: 0.42 }));
-    expect(screen.getByRole("button", { name: "Baixando o idioma 42%" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Baixando 42%" })).toBeTruthy();
     rerender(view({ uri: "file:///balloon.jpg", status: "done", text: "Olá, Cenoura!" }));
     expect((await screen.findByTestId("papyrus-comic-balloon-translated")).textContent).toContain("Olá, Cenoura!");
     // A tap on the balloon goes back to the original, and another one returns.
