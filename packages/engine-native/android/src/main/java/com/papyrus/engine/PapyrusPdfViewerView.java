@@ -285,6 +285,7 @@ public class PapyrusPdfViewerView extends View {
   // Visible pages deduplication to prevent JS/native loop in page gaps
   private String lastVisiblePagesSignature = "";
   private int lastStablePage = 1;
+  private final PapyrusPdfPageRequests pageRequests = new PapyrusPdfPageRequests();
   private static final float MIN_VISIBLE_RATIO = 0.03f;
   private static final float VISIBLE_RATIO_BUCKET = 0.02f;
   private static final float CURRENT_PAGE_SWITCH_THRESHOLD = 0.08f;
@@ -340,6 +341,7 @@ public class PapyrusPdfViewerView extends View {
   public void setEngineId(String nextEngineId) {
     if (nextEngineId != null && nextEngineId.equals(engineId)) return;
     engineId = nextEngineId;
+    pageRequests.reset();
     renderGeneration += 1;
     layoutDirty = true;
     invalidate();
@@ -458,22 +460,26 @@ public class PapyrusPdfViewerView extends View {
     });
   }
 
+  /** The host's page. Moves there unless it only repeats a page we reported. */
   public void setCurrentPage(int page) {
     if (page <= 0 || engineId == null) return;
+    if (!pageRequests.onHostPage(page, SystemClock.uptimeMillis())) return;
     ensureLayout();
     if (page > pageFrames.size()) return;
-    if (page <= pageFrames.size()) {
-      PageFrame frame = pageFrames.get(page - 1);
-      float frameTop = frame.top;
-      float frameBottom = frame.top + frame.height;
-      float viewportTop = offsetY;
-      float viewportBottom = offsetY + getHeight();
-      boolean isVisible = frameBottom > viewportTop && frameTop < viewportBottom;
-      if (isVisible) return;
-    }
-    offsetY = pageFrames.get(page - 1).top;
+    flingScroller.forceFinished(true);
+    removeCallbacks(flingRunnable);
+    offsetY = pageOffset(page - 1);
+    lastStablePage = page;
     clampOffsets();
     invalidate();
+  }
+
+  /** Scroll offset that puts a page in place: centred alone, or below a small margin. */
+  private float pageOffset(int pageIndex) {
+    PageFrame frame = pageFrames.get(pageIndex);
+    return "single".equals(viewMode)
+      ? frame.top + (frame.height - getHeight()) / 2f
+      : frame.top - PAGE_PADDING;
   }
 
   @Override
@@ -1383,6 +1389,7 @@ public class PapyrusPdfViewerView extends View {
   private void emitPageChanged(int page) {
     if (ISOLATE_RENDER_TEST) return;
     if (isPinching) return;
+    pageRequests.onReported(page, SystemClock.uptimeMillis());
     try {
       WritableMap event = Arguments.createMap();
       event.putInt("page", page);
@@ -1835,18 +1842,7 @@ public class PapyrusPdfViewerView extends View {
 
   private void snapToPage(int pageIndex) {
     if (pageFrames.isEmpty() || pageIndex < 0 || pageIndex >= pageFrames.size()) return;
-    if ("single".equals(viewMode)) {
-      float targetY = pageIndex * getHeight();
-      float maxY = Math.max(0f, contentHeight - getHeight());
-      targetY = clamp(targetY, 0f, maxY);
-      offsetY = targetY;
-    } else {
-      PageFrame frame = pageFrames.get(pageIndex);
-      float targetY = frame.top - PAGE_PADDING;
-      float maxY = Math.max(0f, contentHeight - getHeight());
-      targetY = clamp(targetY, 0f, maxY);
-      offsetY = targetY;
-    }
+    offsetY = pageOffset(pageIndex);
     clampOffsets();
     invalidate();
     emitPageChanged(pageIndex + 1);

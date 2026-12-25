@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Android: in continuous scroll, asking a PDF for the next or previous page (`currentPage`) always takes it there. The viewer ignored the request whenever that page was already partly on screen, so the page number advanced and the page stayed put. It now ignores only the echo of a page it has just reported itself, so finger scrolling is still not pulled back.
+
 ## 2026-11-30
 
 ### Fixed
