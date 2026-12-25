@@ -182,6 +182,27 @@ public class PapyrusNativeEngineModule extends ReactContextBaseJavaModule {
     });
   }
 
+  /** The balloon picture given by `onBalloonTap`, without its letters. Null when it cannot. */
+  @ReactMethod
+  public void blankComicBalloon(String uri, Promise promise) {
+    executor.execute(() -> {
+      try {
+        String path = Uri.parse(uri).getPath();
+        PapyrusComicBalloonReader.Blank blank = path == null ? null : PapyrusComicBalloonReader.blank(reactContext, new File(path));
+        if (blank == null) { promise.resolve(null); return; }
+        WritableArray rows = Arguments.createArray();
+        for (float value : blank.rows) rows.pushDouble(value);
+        WritableMap result = Arguments.createMap();
+        result.putString("uri", Uri.fromFile(blank.picture).toString());
+        result.putArray("rows", rows);
+        result.putString("paper", String.format(java.util.Locale.ROOT, "#%06x", blank.paper & 0xFFFFFF));
+        promise.resolve(result);
+      } catch (Throwable error) {
+        promise.reject("papyrus_comic_balloon_failed", error.getMessage(), error);
+      }
+    });
+  }
+
   @ReactMethod
   public void loadComic(String engineId, int generation, ReadableMap source, String format, Promise promise) {
     executor.execute(() -> {

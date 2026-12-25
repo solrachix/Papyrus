@@ -89,6 +89,13 @@ type Strings = {
   comicLtr: string;
   comicRtl: string;
   comicPageError: string;
+  comicSeeOriginal: string;
+  comicSeeTranslation: string;
+  comicTranslating: string;
+  comicDownloadingLanguage: string;
+  comicTryAgain: string;
+  comicQuote: string;
+  comicNote: string;
   selectionActions: string;
   consult: string;
   colorYellow: string;
@@ -235,6 +242,13 @@ const STRINGS: Record<Locale, Strings> = {
     comicLtr: "Left to right",
     comicRtl: "Right to left / Manga",
     comicPageError: "This comic page could not be displayed.",
+    comicSeeOriginal: "See original",
+    comicSeeTranslation: "See translation",
+    comicTranslating: "Translating…",
+    comicDownloadingLanguage: "Downloading language",
+    comicTryAgain: "Try again",
+    comicQuote: "Quote",
+    comicNote: "Note",
     selectionActions: "Selection actions",
     consult: "Look up",
     colorYellow: "Yellow",
@@ -379,6 +393,13 @@ const STRINGS: Record<Locale, Strings> = {
     comicLtr: "Esquerda para direita",
     comicRtl: "Direita para esquerda / Mangá",
     comicPageError: "Não foi possível exibir esta página do quadrinho.",
+    comicSeeOriginal: "Ver original",
+    comicSeeTranslation: "Ver tradução",
+    comicTranslating: "Traduzindo…",
+    comicDownloadingLanguage: "Baixando o idioma",
+    comicTryAgain: "Tentar de novo",
+    comicQuote: "Citar",
+    comicNote: "Anotar",
     selectionActions: "Ações da seleção",
     consult: "Consultar",
     colorYellow: "Amarelo",

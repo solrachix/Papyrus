@@ -1,6 +1,7 @@
 #include "PapyrusComicBalloon.h"
 
 #include <algorithm>
+#include <array>
 #include <climits>
 #include <cmath>
 #include <cstdlib>
@@ -20,6 +21,9 @@ namespace {
 constexpr int kPaperTolerance = 46;
 constexpr int kInkContrast = 90;
 constexpr int kDarkPaper = 140;
+// Paper that fades: the largest step between neighbours, and the fewest letters.
+constexpr int kShadeStep = 30;
+constexpr int kShadedLetters = 5;
 constexpr float kRoundness = 0.918f;
 constexpr float kOpenRoundness = 0.93f;
 constexpr float kTapRadius = 0.022f;
@@ -59,6 +63,34 @@ bool same_font(std::vector<int> heights, bool dark_paper) {
   return static_cast<float>(heights[count * 3 / 4]) <= static_cast<float>(heights[count / 3]) * (dark_paper ? 2.0f : 2.6f);
 }
 
+// Distance to the edge of the mask, in thirds of a pixel (3-4 chamfer). The border
+// of the picture is an edge too, unless `open`.
+std::vector<int> distances(const Mask &mask, int w, int h, bool open = false) {
+  std::vector<int> d(mask.size());
+  const int border = open ? 1 << 20 : 3;
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const int i = y * w + x;
+      if (!mask[i]) continue;
+      int v = std::min(x > 0 ? d[i - 1] + 3 : border, y > 0 ? d[i - w] + 3 : border);
+      if (x > 0 && y > 0) v = std::min(v, d[i - w - 1] + 4);
+      if (x < w - 1 && y > 0) v = std::min(v, d[i - w + 1] + 4);
+      d[i] = v;
+    }
+  }
+  for (int y = h - 1; y >= 0; --y) {
+    for (int x = w - 1; x >= 0; --x) {
+      const int i = y * w + x;
+      if (!mask[i]) continue;
+      int v = std::min({d[i], x < w - 1 ? d[i + 1] + 3 : border, y < h - 1 ? d[i + w] + 3 : border});
+      if (x < w - 1 && y < h - 1) v = std::min(v, d[i + w + 1] + 4);
+      if (x > 0 && y < h - 1) v = std::min(v, d[i + w - 1] + 4);
+      d[i] = v;
+    }
+  }
+  return d;
+}
+
 class Finder {
  public:
   Finder(const uint32_t *page, int page_width, int page_height, float tap_x, float tap_y)
@@ -88,8 +120,21 @@ class Finder {
     if (pixels_.empty()) return false;
     for (const uint32_t paper : paper_colours()) {
       Match match;
-      if (!search(paper, &match)) continue;
+      Mask like(pixels_.size());
+      for (size_t i = 0; i < pixels_.size(); ++i) like[i] = same_paper(pixels_[i], paper);
+      if (!search(like, paper, &match)) continue;
       if (shape && match.cut > 0 && trace(paper, match, &match.box)) {
+        if (soft_edge()) {
+          // The outline crosses the paper: this is a slice of paper that fades.
+          const Mask slice = shape_;
+          const int x = shape_x_, y = shape_y_, w = shape_w_, h = shape_h_;
+          if (find_shaded(out, shape, page_width)) return true;
+          shape_ = slice;
+          shape_x_ = x;
+          shape_y_ = y;
+          shape_w_ = w;
+          shape_h_ = h;
+        }
         for (int y = 0; y < shape_h_; ++y)
           std::copy_n(shape_.begin() + static_cast<size_t>(y) * shape_w_, shape_w_,
                       shape + static_cast<size_t>(y + shape_y_ + y0_) * page_width + shape_x_ + x0_);
@@ -99,7 +144,7 @@ class Finder {
       traced_ = match.traced;
       return true;
     }
-    return false;
+    return find_shaded(out, shape, page_width);
   }
 
   bool traced() const { return traced_; }
@@ -147,13 +192,91 @@ class Finder {
     return colours;
   }
 
-  bool search(uint32_t paper, Match *out) {
-    const bool dark_paper = luma(paper) < kDarkPaper;
-    Mask like(pixels_.size());
-    for (size_t i = 0; i < pixels_.size(); ++i) {
-      const uint32_t p = pixels_[i];
-      like[i] = same_paper(p, paper);
+  // Whether most of the outline has the same colour on both sides.
+  bool soft_edge() const {
+    int sides = 0, soft = 0;
+    for (int y = 0; y < shape_h_; ++y)
+      for (int x = 0; x < shape_w_; ++x) {
+        if (!shape_[static_cast<size_t>(y) * shape_w_ + x]) continue;
+        for (const auto &step : {std::array<int, 2>{1, 0}, std::array<int, 2>{-1, 0}, std::array<int, 2>{0, 1}, std::array<int, 2>{0, -1}}) {
+          const int nx = x + step[0], ny = y + step[1], fx = x + step[0] * 3, fy = y + step[1] * 3;
+          const int bx = x - step[0], by = y - step[1];
+          if (fx < 0 || fy < 0 || fx >= shape_w_ || fy >= shape_h_ || bx < 0 || by < 0 || bx >= shape_w_ || by >= shape_h_ ||
+              shape_[static_cast<size_t>(ny) * shape_w_ + nx]) continue;
+          const uint32_t in = pixels_[static_cast<size_t>(by + shape_y_) * w_ + bx + shape_x_];
+          const uint32_t out = pixels_[static_cast<size_t>(fy + shape_y_) * w_ + fx + shape_x_];
+          ++sides;
+          soft += std::abs(red(in) - red(out)) < kShadeStep && std::abs(green(in) - green(out)) < kShadeStep && std::abs(blue(in) - blue(out)) < kShadeStep;
+        }
+      }
+    return sides > 0 && soft * 2 > sides;
+  }
+
+  // Paper that fades from one colour to another. The flat search sees only a slice
+  // of it, so this one follows the colour from pixel to pixel. Skies and walls fade
+  // too: it asks for a line of letters and for a clear outline.
+  bool find_shaded(Box *out, uint8_t *shape, int page_width) {
+    const std::vector<uint32_t> colours = paper_colours();
+    for (const uint32_t paper : colours) {
+      Mask like(pixels_.size());
+      if (!follow(paper, &like)) continue;
+      Match match;
+      if (!search(like, paper, &match, true) || match.letters < kShadedLetters || match.cut == 0) continue;
+      if (!trace(paper, match, &match.box)) continue;
+      if (shape) {
+        for (int y = 0; y < shape_h_; ++y)
+          std::copy_n(shape_.begin() + static_cast<size_t>(y) * shape_w_, shape_w_,
+                      shape + static_cast<size_t>(y + shape_y_ + y0_) * page_width + shape_x_ + x0_);
+        traced_ = true;
+      }
+      *out = {match.box.left + x0_, match.box.top + y0_, match.box.right + x0_, match.box.bottom + y0_};
+      return true;
     }
+    return false;
+  }
+
+  // Marks what is reached from the tap without a sudden change of colour.
+  bool follow(uint32_t paper, Mask *like) {
+    int seed = -1, best = radius_ * radius_ + 1;
+    for (int y = std::max(0, ty_ - radius_); y <= std::min(h_ - 1, ty_ + radius_); ++y)
+      for (int x = std::max(0, tx_ - radius_); x <= std::min(w_ - 1, tx_ + radius_); ++x) {
+        const int d = (x - tx_) * (x - tx_) + (y - ty_) * (y - ty_);
+        const uint32_t p = pixels_[static_cast<size_t>(y) * w_ + x];
+        if (d >= best || std::abs(red(p) - red(paper)) > 12 || std::abs(green(p) - green(paper)) > 12 ||
+            std::abs(blue(p) - blue(paper)) > 12) continue;
+        best = d;
+        seed = y * w_ + x;
+      }
+    if (seed < 0) return false;
+    // The colour so far, in 1/16, follows the paper slowly.
+    std::vector<std::array<int16_t, 3>> so_far(pixels_.size());
+    const auto channels = [](uint32_t p) { return std::array<int, 3>{red(p) * 16, green(p) * 16, blue(p) * 16}; };
+    const auto first = channels(pixels_[seed]);
+    for (int k = 0; k < 3; ++k) so_far[seed][k] = static_cast<int16_t>(first[k]);
+    int head = 0, tail = 0;
+    queue_[tail++] = seed;
+    (*like)[seed] = 1;
+    const auto visit = [&](int from, int i) {
+      if ((*like)[i]) return;
+      const auto p = channels(pixels_[i]);
+      const auto &before = so_far[from];
+      for (int k = 0; k < 3; ++k) if (std::abs(p[k] - before[k]) > kShadeStep * 16) return;
+      for (int k = 0; k < 3; ++k) so_far[i][k] = static_cast<int16_t>(before[k] + (p[k] - before[k]) / 6);
+      (*like)[i] = 1;
+      queue_[tail++] = i;
+    };
+    while (head < tail) {
+      const int c = queue_[head++], x = c % w_;
+      if (x > 0) visit(c, c - 1);
+      if (x < w_ - 1) visit(c, c + 1);
+      if (c >= w_) visit(c, c - w_);
+      if (c + w_ < static_cast<int>(pixels_.size())) visit(c, c + w_);
+    }
+    return true;
+  }
+
+  bool search(const Mask &like, uint32_t paper, Match *out, bool shaded = false) {
+    const bool dark_paper = shaded || luma(paper) < kDarkPaper;
     Mask patch;
     if (!widest_patch(like, &patch)) return false;
     collect_letters(luma(paper), &patch);
@@ -181,7 +304,7 @@ class Finder {
       core_.swap(core);
       return true;
     }
-    return text_block(dark_paper, out);
+    return !shaded && text_block(dark_paper, out);
   }
 
   // The biggest patch of paper near the tap: the nearest one may be the hole of an "o".
@@ -673,34 +796,6 @@ class Finder {
     }
     return tail;
   }
-
-  // Distance to the edge of the mask, in thirds of a pixel (3-4 chamfer). The border
-  // of the picture is an edge too, unless `open`.
-  static std::vector<int> distances(const Mask &mask, int w, int h, bool open = false) {
-    std::vector<int> d(mask.size());
-    const int border = open ? 1 << 20 : 3;
-    for (int y = 0; y < h; ++y) {
-      for (int x = 0; x < w; ++x) {
-        const int i = y * w + x;
-        if (!mask[i]) continue;
-        int v = std::min(x > 0 ? d[i - 1] + 3 : border, y > 0 ? d[i - w] + 3 : border);
-        if (x > 0 && y > 0) v = std::min(v, d[i - w - 1] + 4);
-        if (x < w - 1 && y > 0) v = std::min(v, d[i - w + 1] + 4);
-        d[i] = v;
-      }
-    }
-    for (int y = h - 1; y >= 0; --y) {
-      for (int x = w - 1; x >= 0; --x) {
-        const int i = y * w + x;
-        if (!mask[i]) continue;
-        int v = std::min({d[i], x < w - 1 ? d[i + 1] + 3 : border, y < h - 1 ? d[i + w] + 3 : border});
-        if (x < w - 1 && y < h - 1) v = std::min(v, d[i + w + 1] + 4);
-        if (x > 0 && y < h - 1) v = std::min(v, d[i + w - 1] + 4);
-        d[i] = v;
-      }
-    }
-    return d;
-  }
 };
 }  // namespace
 
@@ -782,6 +877,238 @@ extern "C" int papyrus_comic_cut_balloon(uint32_t *picture, int picture_width, i
         }
       }
     }
+    return 1;
+  } catch (const std::bad_alloc &) {
+    return 0;
+  }
+}
+
+// The paper of one balloon: each channel is a smooth surface (a quadratic in x and
+// y), so it holds for flat paper and for paper that fades. Ink and outline are left
+// out by fitting again without what is far from the surface.
+namespace {
+struct Paper {
+  double k[3][6] = {};
+  static std::array<double, 6> terms(double x, double y) { return {1, x, y, x * x, x * y, y * y}; }
+  std::array<float, 3> at(double x, double y) const {
+    const auto t = terms(x, y);
+    std::array<float, 3> c{};
+    for (int n = 0; n < 3; ++n) {
+      double value = 0;
+      for (int i = 0; i < 6; ++i) value += k[n][i] * t[i];
+      c[n] = static_cast<float>(std::clamp(value, 0.0, 255.0));
+    }
+    return c;
+  }
+};
+
+inline float apart(uint32_t p, const std::array<float, 3> &c) {
+  return std::max({std::fabs(static_cast<float>(red(p)) - c[0]), std::fabs(static_cast<float>(green(p)) - c[1]),
+                   std::fabs(static_cast<float>(blue(p)) - c[2])});
+}
+
+// Least squares over the chosen samples. False when they do not define a surface.
+bool fit(const std::vector<std::array<float, 5>> &samples, const std::vector<uint8_t> &use, Paper *paper) {
+  double a[6][9] = {};
+  for (size_t n = 0; n < samples.size(); ++n) {
+    if (!use[n]) continue;
+    const auto t = Paper::terms(samples[n][0], samples[n][1]);
+    for (int i = 0; i < 6; ++i) {
+      for (int j = 0; j < 6; ++j) a[i][j] += t[i] * t[j];
+      for (int c = 0; c < 3; ++c) a[i][6 + c] += t[i] * samples[n][2 + c];
+    }
+  }
+  for (int i = 0; i < 6; ++i) {
+    int pivot = i;
+    for (int r = i + 1; r < 6; ++r) if (std::fabs(a[r][i]) > std::fabs(a[pivot][i])) pivot = r;
+    if (std::fabs(a[pivot][i]) < 1e-6) return false;
+    std::swap(a[i], a[pivot]);
+    for (int r = 0; r < 6; ++r) {
+      if (r == i) continue;
+      const double by = a[r][i] / a[i][i];
+      for (int c = i; c < 9; ++c) a[r][c] -= a[i][c] * by;
+    }
+  }
+  for (int i = 0; i < 6; ++i) for (int c = 0; c < 3; ++c) paper->k[c][i] = a[i][6 + c] / a[i][i];
+  return true;
+}
+}  // namespace
+
+extern "C" int papyrus_comic_blank_balloon(uint32_t *picture, int width, int height, float *rows, int row_count,
+                                           uint32_t *paper_colour) {
+  if (!picture || !rows || !paper_colour || row_count < 1 || width < 16 || height < 16) return 0;
+  try {
+    const size_t total = static_cast<size_t>(width) * height;
+    const auto solid = [&](size_t i) { return picture[i] >> 24 > 250; };
+    const auto unit = [&](int x, int y) {
+      return std::pair<double, double>{2.0 * x / width - 1, 2.0 * y / height - 1};
+    };
+
+    // The most common colour is the paper, or a slice of it.
+    const int step = std::max(1, static_cast<int>(std::sqrt(static_cast<double>(total) / 20000)));
+    std::vector<std::array<float, 5>> samples;
+    std::vector<int> bins(4096);
+    for (int y = 0; y < height; y += step)
+      for (int x = 0; x < width; x += step) {
+        const size_t i = static_cast<size_t>(y) * width + x;
+        if (!solid(i)) continue;
+        const uint32_t p = picture[i];
+        const auto u = unit(x, y);
+        samples.push_back({static_cast<float>(u.first), static_cast<float>(u.second), static_cast<float>(red(p)),
+                           static_cast<float>(green(p)), static_cast<float>(blue(p))});
+        ++bins[(red(p) >> 4) << 8 | (green(p) >> 4) << 4 | blue(p) >> 4];
+      }
+    if (samples.size() < 100) return 0;
+    const int common = static_cast<int>(std::max_element(bins.begin(), bins.end()) - bins.begin());
+    Paper paper;
+    paper.k[0][0] = (common >> 8) * 16 + 8;
+    paper.k[1][0] = (common >> 4 & 15) * 16 + 8;
+    paper.k[2][0] = (common & 15) * 16 + 8;
+    std::vector<uint8_t> use(samples.size());
+    size_t used = 0;
+    for (const float reach : {60.0f, 60.0f, 55.0f, 50.0f, 45.0f, 40.0f}) {
+      used = 0;
+      for (size_t n = 0; n < samples.size(); ++n) {
+        const auto c = paper.at(samples[n][0], samples[n][1]);
+        use[n] = std::max({std::fabs(samples[n][2] - c[0]), std::fabs(samples[n][3] - c[1]), std::fabs(samples[n][4] - c[2])}) <= reach;
+        used += use[n];
+      }
+      Paper next;
+      if (used < 60 || !fit(samples, use, &next)) return 0;
+      paper = next;
+    }
+    // Art, not paper with letters on it.
+    if (used * 100 < samples.size() * 35) return 0;
+
+    // Marks that touch neither the edge nor the outside are the letters.
+    enum : uint8_t { kFree = 0, kMark = 1, kKept = 2, kLetter = 3 };
+    Mask kind(total);
+    for (int y = 0; y < height; ++y)
+      for (int x = 0; x < width; ++x) {
+        const size_t i = static_cast<size_t>(y) * width + x;
+        const auto u = unit(x, y);
+        kind[i] = !solid(i) ? kKept : apart(picture[i], paper.at(u.first, u.second)) > 34 ? kMark : kFree;
+      }
+    std::vector<int> queue;
+    std::vector<Box> letters;
+    // Turns the marks that pass `is_letter` into letters and keeps the others.
+    const auto sort_marks = [&](const auto &is_letter) {
+      for (size_t start = 0; start < total; ++start) {
+        if (kind[start] != kMark) continue;
+        queue.assign(1, static_cast<int>(start));
+        kind[start] = kLetter;
+        Box box = {width, height, -1, -1};
+        bool edge = false;
+        for (size_t head = 0; head < queue.size(); ++head) {
+          const int c = queue[head], x = c % width, y = c / width;
+          box = {std::min(box.left, x), std::min(box.top, y), std::max(box.right, x), std::max(box.bottom, y)};
+          for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) {
+              const int nx = x + dx, ny = y + dy;
+              if (nx < 0 || ny < 0 || nx >= width || ny >= height) { edge = true; continue; }
+              const int n = ny * width + nx;
+              if (kind[n] == kKept) edge = true;
+              if (kind[n] != kMark) continue;
+              kind[n] = kLetter;
+              queue.push_back(n);
+            }
+        }
+        if (!is_letter(box, edge)) {
+          for (const int c : queue) kind[c] = kKept;
+        } else if (box.height() > 2 || box.width() > 2) {
+          letters.push_back(box);
+        }
+      }
+    };
+    const auto middle_height = [&] {
+      std::vector<int> sizes;
+      for (const Box &box : letters) sizes.push_back(box.height());
+      std::nth_element(sizes.begin(), sizes.begin() + static_cast<long>(sizes.size() / 2), sizes.end());
+      return sizes[sizes.size() / 2];
+    };
+    sort_marks([&](const Box &box, bool edge) {
+      return !edge && box.width() <= width * 0.8f && box.height() <= height * 0.7f;
+    });
+    // Letters that touch the drawn outline were kept with it. The outline is a ring of
+    // even thickness: what goes deeper, and is as tall as a letter, is a letter.
+    if (letters.size() >= 3) {
+      Mask inside(total);
+      bool cut_out = false;
+      for (size_t i = 0; i < total; ++i) {
+        inside[i] = solid(i);
+        cut_out |= !inside[i];
+      }
+      if (cut_out) {
+        const std::vector<int> depth = distances(inside, width, height);
+        std::vector<int> ring;
+        for (int y = 1; y < height - 1; ++y)
+          for (int x = 1; x < width - 1; ++x) {
+            const int i = y * width + x;
+            if (kind[i] == kKept && inside[i] &&
+                (kind[i - 1] == kFree || kind[i + 1] == kFree || kind[i - width] == kFree || kind[i + width] == kFree)) ring.push_back(depth[i]);
+          }
+        if (!ring.empty()) {
+          std::nth_element(ring.begin(), ring.begin() + static_cast<long>(ring.size() / 2), ring.end());
+          const int thickness = ring[ring.size() / 2] * 5 / 4 + 6;
+          const int tall = middle_height();
+          for (size_t i = 0; i < total; ++i) if (kind[i] == kKept && inside[i] && depth[i] > thickness) kind[i] = kMark;
+          sort_marks([&](const Box &box, bool) { return box.height() <= tall * 2 && box.width() <= tall * 8; });
+        }
+      }
+    }
+    if (letters.empty()) return 0;
+
+    // The soft rim of the letters goes with them.
+    Box text = letters[0];
+    for (const Box &box : letters)
+      text = {std::min(text.left, box.left), std::min(text.top, box.top), std::max(text.right, box.right), std::max(text.bottom, box.bottom)};
+    const int rim = std::clamp(middle_height() / 7, 2, 8);
+    std::vector<int> edge, next;
+    for (size_t i = 0; i < total; ++i) if (kind[i] == kLetter) edge.push_back(static_cast<int>(i));
+    for (int n = 0; n < rim; ++n) {
+      next.clear();
+      for (const int c : edge) {
+        const int x = c % width;
+        for (const int to : {x > 0 ? c - 1 : -1, x < width - 1 ? c + 1 : -1, c - width, c + width}) {
+          if (to < 0 || to >= static_cast<int>(total) || kind[to] != kFree) continue;
+          kind[to] = kLetter;
+          next.push_back(to);
+        }
+      }
+      edge.swap(next);
+    }
+    for (int y = 0; y < height; ++y)
+      for (int x = 0; x < width; ++x) {
+        const size_t i = static_cast<size_t>(y) * width + x;
+        if (kind[i] != kLetter) continue;
+        const auto u = unit(x, y);
+        const auto c = paper.at(u.first, u.second);
+        picture[i] = 0xff000000u | static_cast<uint32_t>(c[0] + 0.5f) << 16 | static_cast<uint32_t>(c[1] + 0.5f) << 8 |
+                     static_cast<uint32_t>(c[2] + 0.5f);
+      }
+
+    // The room for text in each row: from the middle of the old text out to whatever
+    // is drawn there, with a margin.
+    const int middle = (text.left + text.right) / 2;
+    const float margin = 0.035f;
+    for (int row = 0; row < row_count; ++row) {
+      const int from = row * height / row_count, to = std::max(from + 1, (row + 1) * height / row_count);
+      int left = 0, right = width;
+      for (int y = from; y < to; ++y) {
+        const size_t line = static_cast<size_t>(y) * width;
+        int l = middle, r = middle;
+        while (l > 0 && kind[line + l] != kKept) --l;
+        while (r < width - 1 && kind[line + r] != kKept) ++r;
+        left = std::max(left, l);
+        right = std::min(right, r);
+      }
+      const float a = static_cast<float>(left) / static_cast<float>(width) + margin, b = static_cast<float>(right) / static_cast<float>(width) - margin;
+      rows[row * 2] = b > a ? a : 0;
+      rows[row * 2 + 1] = b > a ? b : 0;
+    }
+    const auto u = unit(middle, (text.top + text.bottom) / 2);
+    const auto c = paper.at(u.first, u.second);
+    *paper_colour = 0xff000000u | static_cast<uint32_t>(c[0]) << 16 | static_cast<uint32_t>(c[1]) << 8 | static_cast<uint32_t>(c[2]);
     return 1;
   } catch (const std::bad_alloc &) {
     return 0;

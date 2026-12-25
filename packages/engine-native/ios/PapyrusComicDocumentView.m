@@ -3,9 +3,18 @@
 #import "../vendor/libarchive/PapyrusComicArchive.h"
 #import "../vendor/libarchive/PapyrusComicBalloon.h"
 #import <ImageIO/ImageIO.h>
+#import <QuartzCore/QuartzCore.h>
 #import <math.h>
 #import <os/log.h>
 #import <os/signpost.h>
+
+// What the last tap waits for: nothing, its search, or a balloon that was not found.
+typedef NS_ENUM(NSInteger, PapyrusComicTapSearch) {
+  PapyrusComicTapFree,
+  PapyrusComicTapSearching,
+  PapyrusComicTapConfirmed,
+  PapyrusComicTapTaken,
+};
 
 static NSString * const PapyrusComicCellId = @"PapyrusComicPageCell";
 static os_log_t PapyrusComicZoomSignpostLog(void) {
@@ -73,12 +82,58 @@ static CGContextRef PapyrusComicCreateBalloonContext(CGImageRef page, CGRect are
   return context;
 }
 
+static NSString *PapyrusComicBalloonDirectory(void) {
+  NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
+  return [caches stringByAppendingPathComponent:@"papyrus-comic-balloon"];
+}
+
+enum { PapyrusComicBlankRows = 48 };
+
+NSDictionary *PapyrusComicBlankBalloon(NSURL *url) {
+  NSString *path = url.path.stringByStandardizingPath;
+  if (!path || ![path.stringByDeletingLastPathComponent.lastPathComponent isEqualToString:@"papyrus-comic-balloon"]) return nil;
+  CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], NULL);
+  CGImageRef image = source ? CGImageSourceCreateImageAtIndex(source, 0, NULL) : NULL;
+  if (source) CFRelease(source);
+  if (!image) return nil;
+  size_t width = CGImageGetWidth(image), height = CGImageGetHeight(image);
+  NSMutableData *pixels = [NSMutableData dataWithLength:width * height * sizeof(uint32_t)];
+  CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
+  CGContextRef context = pixels ? CGBitmapContextCreate(pixels.mutableBytes, width, height, 8, width * 4, colorSpace,
+    (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little) : NULL;
+  CGColorSpaceRelease(colorSpace);
+  NSDictionary *result = nil;
+  if (context) {
+    CGContextDrawImage(context, CGRectMake(0, 0, width, height), image);
+    CGContextFlush(context);
+    float rows[PapyrusComicBlankRows * 2] = {0};
+    uint32_t paper = 0;
+    if (papyrus_comic_blank_balloon((uint32_t *)pixels.mutableBytes, (int)width, (int)height, rows, PapyrusComicBlankRows, &paper)) {
+      CGImageRef blank = CGBitmapContextCreateImage(context);
+      NSData *data = blank ? UIImagePNGRepresentation([UIImage imageWithCGImage:blank]) : nil;
+      if (blank) CGImageRelease(blank);
+      NSString *target = [path stringByAppendingString:@".blank.png"];
+      if ([data writeToFile:target atomically:YES]) {
+        NSMutableArray *limits = [NSMutableArray arrayWithCapacity:PapyrusComicBlankRows * 2];
+        for (int i = 0; i < PapyrusComicBlankRows * 2; i++) [limits addObject:@(rows[i])];
+        result = @{
+          @"uri": [NSURL fileURLWithPath:target].absoluteString,
+          @"rows": limits,
+          @"paper": [NSString stringWithFormat:@"#%06x", paper & 0xFFFFFF],
+        };
+      }
+    }
+    CGContextRelease(context);
+  }
+  CGImageRelease(image);
+  return result;
+}
+
 // One picture at a time: the previous balloon is already closed.
 static NSURL *PapyrusComicSaveBalloon(UIImage *picture, BOOL transparent) {
   NSData *data = transparent ? UIImagePNGRepresentation(picture) : UIImageJPEGRepresentation(picture, 0.92);
-  NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
-  if (!data || !caches) return nil;
-  NSString *directory = [caches stringByAppendingPathComponent:@"papyrus-comic-balloon"];
+  NSString *directory = PapyrusComicBalloonDirectory();
+  if (!data || !directory) return nil;
   NSFileManager *files = NSFileManager.defaultManager;
   if (![files createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil]) return nil;
   for (NSString *name in [files contentsOfDirectoryAtPath:directory error:nil]) {
@@ -391,6 +446,9 @@ static NSURL *PapyrusComicReadBalloon(NSString *path, CGPoint tap, CGRect *bound
 @property (nonatomic, strong) PapyrusComicContinuousLayout *continuousLayout;
 @property (nonatomic, strong) UIPinchGestureRecognizer *pinchRecognizer;
 @property (nonatomic, strong) UITapGestureRecognizer *singleTapRecognizer;
+@property (nonatomic, strong) UITapGestureRecognizer *balloonTapRecognizer;
+@property (nonatomic, assign) PapyrusComicTapSearch tapSearch;
+@property (nonatomic, assign) CFTimeInterval lastTapTime;
 @property (nonatomic, strong) UITapGestureRecognizer *doubleTapRecognizer;
 @property (nonatomic, strong) UIPanGestureRecognizer *pagePanRecognizer;
 @property (nonatomic, assign) BOOL applyingProgrammaticPage;
@@ -457,6 +515,12 @@ static NSURL *PapyrusComicReadBalloon(NSString *path, CGPoint tap, CGRect *bound
     _singleTapRecognizer.delegate = self;
     [_singleTapRecognizer requireGestureRecognizerToFail:_doubleTapRecognizer];
     [_collectionView addGestureRecognizer:_singleTapRecognizer];
+    // The balloon does not wait to know that no second tap is coming; the page tap does.
+    _balloonTapRecognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleBalloonTap:)];
+    _balloonTapRecognizer.cancelsTouchesInView = NO;
+    _balloonTapRecognizer.delegate = self;
+    _balloonTapRecognizer.enabled = NO;
+    [_collectionView addGestureRecognizer:_balloonTapRecognizer];
     _pagePanRecognizer = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePagePan:)];
     _pagePanRecognizer.minimumNumberOfTouches = 1;
     _pagePanRecognizer.maximumNumberOfTouches = 1;
@@ -801,11 +865,15 @@ static NSURL *PapyrusComicReadBalloon(NSString *path, CGPoint tap, CGRect *bound
 }
 
 - (void)emitErrorForKey:(NSString *)key message:(NSString *)message {
-  @synchronized (self.reportedErrors) {
-    if ([self.reportedErrors containsObject:key]) return;
-    [self.reportedErrors addObject:key];
-  }
   dispatch_async(dispatch_get_main_queue(), ^{
+    // The document arrives one prop at a time (engine, generation, page count), and each
+    // one reloads the pages: a request made in between asks for pages that do not exist.
+    NSString *current = [NSString stringWithFormat:@"%@:%ld:", self.engineId ?: @"", (long)self.documentGeneration];
+    if (!self.window || ![key hasPrefix:current] || [key substringFromIndex:current.length].integerValue >= self.pageCount) return;
+    @synchronized (self.reportedErrors) {
+      if ([self.reportedErrors containsObject:key]) return;
+      [self.reportedErrors addObject:key];
+    }
     if (self.onError) self.onError(@{@"message": message.length ? message : @"Unsupported or corrupt comic image"});
   });
 }
@@ -970,6 +1038,8 @@ static NSURL *PapyrusComicReadBalloon(NSString *path, CGPoint tap, CGRect *bound
 - (void)handleDoubleTap:(UITapGestureRecognizer *)recognizer {
   if (recognizer.state != UIGestureRecognizerStateRecognized ||
       self.pinchRecognizer.state == UIGestureRecognizerStateChanged) return;
+  self.balloonToken += 1;
+  self.tapSearch = PapyrusComicTapFree;
   CGFloat previous = MAX(1, self.zoom);
   CGFloat target = previous > 1.05 ? 1.0 : 2.0;
   CGPoint focus = [recognizer locationInView:self];
@@ -982,8 +1052,20 @@ static NSURL *PapyrusComicReadBalloon(NSString *path, CGPoint tap, CGRect *bound
   if (recognizer.state != UIGestureRecognizerStateRecognized ||
       self.pinchRecognizer.state == UIGestureRecognizerStateChanged ||
       self.pageCount <= 0) return;
-  if (self.balloonZoom && self.onBalloonTap && [self openBalloonForTap:recognizer]) return;
-  [self emitPageTap];
+  if (self.tapSearch == PapyrusComicTapFree) [self emitPageTap];
+  else if (self.tapSearch == PapyrusComicTapSearching) self.tapSearch = PapyrusComicTapConfirmed;
+}
+
+- (void)handleBalloonTap:(UITapGestureRecognizer *)recognizer {
+  if (recognizer.state != UIGestureRecognizerStateRecognized) return;
+  // The second tap of a double tap arrives here too.
+  CFTimeInterval now = CACurrentMediaTime(), since = now - self.lastTapTime;
+  self.lastTapTime = now;
+  if (since < 0.35) return;
+  self.tapSearch = PapyrusComicTapFree;
+  if (!self.balloonZoom || !self.onBalloonTap || self.pageCount <= 0 ||
+      self.pinchRecognizer.state == UIGestureRecognizerStateChanged) return;
+  if ([self openBalloonForTap:recognizer]) self.tapSearch = PapyrusComicTapSearching;
 }
 
 - (void)emitPageTap {
@@ -992,6 +1074,8 @@ static NSURL *PapyrusComicReadBalloon(NSString *path, CGPoint tap, CGRect *bound
 
 - (void)setBalloonZoom:(BOOL)value {
   _balloonZoom = value;
+  self.balloonTapRecognizer.enabled = value;
+  self.tapSearch = PapyrusComicTapFree;
   self.balloonToken += 1;
 }
 
@@ -1038,7 +1122,13 @@ static NSURL *PapyrusComicReadBalloon(NSString *path, CGPoint tap, CGRect *bound
       if (!view || view.balloonToken != token || view.documentGeneration != generation ||
           ![view.engineId isEqualToString:engineId] || ![cell.representedKey isEqualToString:key]) return;
       CGRect current = [view pageRectInCell:cell];
-      if (!url || !view.onBalloonTap || CGRectIsEmpty(current)) { [view emitPageTap]; return; }
+      if (!url || !view.onBalloonTap || CGRectIsEmpty(current)) {
+        BOOL confirmed = view.tapSearch == PapyrusComicTapConfirmed;
+        view.tapSearch = PapyrusComicTapFree;
+        if (confirmed) [view emitPageTap];
+        return;
+      }
+      view.tapSearch = PapyrusComicTapTaken;
       CGRect frame = [cell.imageView convertRect:CGRectMake(
         current.origin.x + bounds.origin.x * current.size.width,
         current.origin.y + bounds.origin.y * current.size.height,
@@ -1076,7 +1166,8 @@ static NSURL *PapyrusComicReadBalloon(NSString *path, CGPoint tap, CGRect *bound
 }
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer {
-  return gestureRecognizer == self.pinchRecognizer || otherGestureRecognizer == self.pinchRecognizer;
+  return gestureRecognizer == self.pinchRecognizer || otherGestureRecognizer == self.pinchRecognizer ||
+    gestureRecognizer == self.balloonTapRecognizer || otherGestureRecognizer == self.balloonTapRecognizer;
 }
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {

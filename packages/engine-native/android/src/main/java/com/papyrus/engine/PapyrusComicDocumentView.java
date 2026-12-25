@@ -58,6 +58,9 @@ public final class PapyrusComicDocumentView extends FrameLayout {
   private float zoom = 1f;
   private boolean balloonZoom;
   private int balloonToken;
+  /** What the last tap waits for: nothing, its search, or a balloon that was not found. */
+  private static final int TAP_FREE = 0, TAP_SEARCHING = 1, TAP_CONFIRMED = 2, TAP_TAKEN = 3;
+  private int tapSearch = TAP_FREE;
   private long lastPageEvent;
   private final ScaleGestureDetector scaleDetector;
   private final GestureDetector tapDetector;
@@ -95,7 +98,14 @@ public final class PapyrusComicDocumentView extends FrameLayout {
     });
     tapDetector = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
       @Override public boolean onDown(MotionEvent event) { return true; }
+      // The balloon does not wait to know that no second tap is coming; the page tap does.
+      @Override public boolean onSingleTapUp(MotionEvent event) {
+        tapSearch = TAP_FREE;
+        if (balloonZoom && pageCount > 0 && !scaleDetector.isInProgress() && openBalloon(event.getX(), event.getY())) tapSearch = TAP_SEARCHING;
+        return false;
+      }
       @Override public boolean onDoubleTap(MotionEvent event) {
+        balloonToken++;
         if (scaleDetector.isInProgress()) return false;
         zoomFrame.clear();
         applyZoom(zoom > 1.05f ? 1f : 2f, event.getX(), event.getY());
@@ -104,7 +114,8 @@ public final class PapyrusComicDocumentView extends FrameLayout {
       }
       @Override public boolean onSingleTapConfirmed(MotionEvent event) {
         if (scaleDetector.isInProgress() || pageCount <= 0) return false;
-        if (!balloonZoom || !openBalloon(event.getX(), event.getY())) emitPageTap();
+        if (tapSearch == TAP_FREE) emitPageTap();
+        else if (tapSearch == TAP_SEARCHING) tapSearch = TAP_CONFIRMED;
         return true;
       }
     });
@@ -269,7 +280,13 @@ public final class PapyrusComicDocumentView extends FrameLayout {
         post(() -> {
           if (token != balloonToken || holder.bindToken != bind || docGeneration != generation || !id.equals(engineId)) return;
           Matrix current = balloon == null ? null : pageToView(holder.image);
-          if (current == null) { emitPageTap(); return; }
+          if (current == null) {
+            boolean confirmed = tapSearch == TAP_CONFIRMED;
+            tapSearch = TAP_FREE;
+            if (confirmed) emitPageTap();
+            return;
+          }
+          tapSearch = TAP_TAKEN;
           RectF bounds = new RectF(balloon.bounds);
           current.mapRect(bounds);
           emitBalloon(page + 1, balloon, bounds);

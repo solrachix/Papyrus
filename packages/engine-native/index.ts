@@ -241,6 +241,15 @@ const normalizeNativeDestination = (
   return null;
 };
 
+/** A balloon picture whose letters were painted over with its own paper. */
+export type BlankComicBalloon = {
+  uri: string;
+  /** Left and right limits of the free paper in each horizontal slice, as fractions of the width; 0 and 0 when full. */
+  rows: number[];
+  /** Colour of the paper, `#rrggbb`. */
+  paper: string;
+};
+
 type NativeEngineModule = {
   createEngine?: () => string;
   isTablet?: () => boolean;
@@ -254,6 +263,7 @@ type NativeEngineModule = {
   suspendDocument?: (engineId: string) => Promise<boolean>;
   generateThumbnail?: (options: Record<string, unknown>) => Promise<PapyrusThumbnail>;
   resumeDocument?: (engineId: string) => Promise<boolean>;
+  blankComicBalloon?: (uri: string) => Promise<BlankComicBalloon | null>;
   renderPage?: (
     engineId: string,
     pageIndex: number,
@@ -627,6 +637,12 @@ export const isPapyrusComicDocumentViewAvailable = (): boolean =>
 export const isComicBalloonZoomSupported = (): boolean =>
   papyrusComicDocumentView !== null &&
   nativeViewHasProp(UIManager, PAPYRUS_COMIC_DOCUMENT_VIEW_NAME, "balloonZoom");
+/**
+ * Takes the letters out of the picture of `onBalloonTap`, so another text can go
+ * there. Null when they cannot be told from the art, or in older native code.
+ */
+export const blankComicBalloon = async (uri: string): Promise<BlankComicBalloon | null> =>
+  (await resolveNativeModule()?.blankComicBalloon?.(uri)) ?? null;
 export const PapyrusTextDocumentView =
   papyrusTextDocumentView ?? unavailablePapyrusPdfDocumentView;
 export const PapyrusComicDocumentView =

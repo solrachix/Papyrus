@@ -119,6 +119,29 @@ Java_com_papyrus_engine_PapyrusComicArchiveNative_cutBalloon(JNIEnv *env, jclass
   return cut ? JNI_TRUE : JNI_FALSE;
 }
 
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_papyrus_engine_PapyrusComicArchiveNative_blankBalloon(JNIEnv *env, jclass,
+                                                               jintArray picture,
+                                                               jint width,
+                                                               jint height,
+                                                               jint row_count,
+                                                               jintArray paper) {
+  if (!picture || !paper || width <= 0 || height <= 0 || row_count <= 0 || row_count > 256 || env->GetArrayLength(paper) < 1 ||
+      static_cast<jlong>(env->GetArrayLength(picture)) < static_cast<jlong>(width) * height) return nullptr;
+  jint *pixels = env->GetIntArrayElements(picture, nullptr);
+  if (!pixels) return nullptr;
+  jfloat rows[512] = {};
+  uint32_t colour = 0;
+  const int done = papyrus_comic_blank_balloon(reinterpret_cast<uint32_t *>(pixels), width, height, rows, row_count, &colour);
+  env->ReleaseIntArrayElements(picture, pixels, done ? 0 : JNI_ABORT);
+  if (!done) return nullptr;
+  const jint value = static_cast<jint>(colour);
+  env->SetIntArrayRegion(paper, 0, 1, &value);
+  jfloatArray result = env->NewFloatArray(row_count * 2);
+  if (result) env->SetFloatArrayRegion(result, 0, row_count * 2, rows);
+  return result;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_papyrus_engine_PapyrusComicArchiveNative_close(JNIEnv *env, jclass,
                                                          jstring engine_id,

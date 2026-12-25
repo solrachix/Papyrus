@@ -20,6 +20,7 @@ final class PapyrusComicBalloonReader {
   private static final int SEARCH_WIDTH = 900;
   private static final float REACH = 0.42f;
   private static final int MAX_PICTURE_EDGE = 2048;
+  private static final int BLANK_ROWS = 48;
   private static final int MAX_FALLBACK_PIXELS = 8_000_000;
 
   static final class Balloon {
@@ -86,6 +87,34 @@ final class PapyrusComicBalloonReader {
     return Bitmap.createBitmap(pixels, pictureWidth, pictureHeight, Bitmap.Config.ARGB_8888);
   }
 
+  static final class Blank {
+    final File picture;
+    /** Left and right limits of the free paper in each slice, as fractions of the width. */
+    final float[] rows;
+    final int paper;
+    Blank(File picture, float[] rows, int paper) {
+      this.picture = picture;
+      this.rows = rows;
+      this.paper = paper;
+    }
+  }
+
+  /** The saved picture of a balloon without its letters; null when they cannot be told apart. */
+  static Blank blank(Context context, File picture) throws IOException {
+    if (!folder(context).getCanonicalFile().equals(picture.getCanonicalFile().getParentFile())) throw new IOException("Not a balloon picture");
+    BitmapFactory.Options options = new BitmapFactory.Options();
+    options.inPreferredConfig = Bitmap.Config.ARGB_8888;
+    Bitmap source = BitmapFactory.decodeFile(picture.getPath(), options);
+    if (source == null) return null;
+    int width = source.getWidth(), height = source.getHeight();
+    int[] pixels = new int[width * height], paper = new int[1];
+    source.getPixels(pixels, 0, width, 0, 0, width, height);
+    float[] rows = PapyrusComicArchiveNative.blankBalloon(pixels, width, height, BLANK_ROWS, paper);
+    if (rows == null) return null;
+    Bitmap blank = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888);
+    return new Blank(write(new File(picture.getParentFile(), picture.getName() + ".blank.webp"), blank, true), rows, paper[0]);
+  }
+
   /** The largest power of two that keeps at least `target` pixels. */
   static int sampleFor(int size, int target) {
     int sample = 1;
@@ -94,13 +123,18 @@ final class PapyrusComicBalloonReader {
   }
 
   /** One picture at a time: the previous balloon is already closed. */
-  @SuppressWarnings("deprecation") // WEBP_LOSSY only exists since Android 11.
   private static synchronized File save(Context context, Bitmap picture, boolean transparent) throws IOException {
-    File directory = new File(context.getCacheDir(), "papyrus-comic-balloon");
+    File directory = folder(context);
     if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("Unable to create the balloon folder");
     File[] previous = directory.listFiles();
     if (previous != null) for (File file : previous) file.delete();
-    File file = new File(directory, "balloon-" + System.nanoTime() + (transparent ? ".webp" : ".jpg"));
+    return write(new File(directory, "balloon-" + System.nanoTime() + (transparent ? ".webp" : ".jpg")), picture, transparent);
+  }
+
+  private static File folder(Context context) { return new File(context.getCacheDir(), "papyrus-comic-balloon"); }
+
+  @SuppressWarnings("deprecation") // WEBP_LOSSY only exists since Android 11.
+  private static File write(File file, Bitmap picture, boolean transparent) throws IOException {
     try (FileOutputStream output = new FileOutputStream(file)) {
       Bitmap.CompressFormat format = transparent ? Bitmap.CompressFormat.WEBP : Bitmap.CompressFormat.JPEG;
       if (!picture.compress(format, 92, output)) throw new IOException("Unable to save the balloon");

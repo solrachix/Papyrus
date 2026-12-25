@@ -32,6 +32,7 @@ import NativePdfDocumentViewer, {
   getNativePdfEngineId,
 } from "./NativePdfDocumentViewer";
 import NativeTextDocumentViewer from "./NativeTextDocumentViewer";
+import type { ComicBalloonSource, ComicBalloonTranslation } from "./ComicBalloonOverlay";
 import NativeComicDocumentViewer from "./NativeComicDocumentViewer";
 import {
   resolveEffectivePdfViewerMode,
@@ -114,8 +115,18 @@ export interface ViewerProps {
   onTranslateSelection?: (payload: { text: string; pageIndex: number }) => void;
   /** Comics: a tap on a speech balloon enlarges it. Needs `isComicBalloonZoomSupported()`. */
   comicBalloonZoom?: boolean;
-  /** Comics: shows "Translate" under the enlarged balloon. The host reads the picture and translates it. */
-  onTranslateComicBalloon?: (balloon: { uri: string; page: number }) => void;
+  /**
+   * Shows "Translate" under an enlarged balloon. The host reads the picture, translates it and
+   * answers through `comicBalloonTranslation`; the text goes in the balloon itself. After the
+   * first one, the next balloons ask for it as they open.
+   */
+  onTranslateComicBalloon?: (balloon: ComicBalloonSource) => void;
+  comicBalloonTranslation?: ComicBalloonTranslation | null;
+  /** Shows "Quote" and "Note" under an enlarged balloon; a promise keeps the button busy. */
+  onQuoteComicBalloon?: (balloon: ComicBalloonSource) => void | Promise<void>;
+  onNoteComicBalloon?: (balloon: ComicBalloonSource) => void | Promise<void>;
+  /** The balloon that opened, or null when it closed. */
+  onComicBalloonChange?: (balloon: ComicBalloonSource | null) => void;
   /** Controls which native PDF selections can be sent to the dictionary. */
   defineSelectionMode?: "selection" | "single-word";
   /** Called when the native TXT view selects a UTF-16 range. */
@@ -219,6 +230,10 @@ const Viewer: React.FC<ViewerProps> = ({
   onTranslateSelection,
   comicBalloonZoom,
   onTranslateComicBalloon,
+  comicBalloonTranslation,
+  onQuoteComicBalloon,
+  onNoteComicBalloon,
+  onComicBalloonChange,
   defineSelectionMode = "selection",
   onTextRangeSelected,
   onDefineTextSelection,
@@ -2280,6 +2295,10 @@ const Viewer: React.FC<ViewerProps> = ({
           onPageTap={handlePageTap}
           balloonZoom={comicBalloonZoom}
           onTranslateBalloon={onTranslateComicBalloon}
+          translation={comicBalloonTranslation}
+          onQuoteBalloon={onQuoteComicBalloon}
+          onNoteBalloon={onNoteComicBalloon}
+          onBalloonChange={onComicBalloonChange}
         />
       </View>
     );

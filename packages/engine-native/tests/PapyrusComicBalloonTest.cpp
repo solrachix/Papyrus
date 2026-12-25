@@ -126,6 +126,44 @@ int main() {
   assert(!papyrus_comic_cut_balloon(untouched.data(), 2, 2, nullptr, kWidth, kHeight, box, 0));
   assert(untouched[0] == 0xff804020);
 
+  // Paper that fades from green to yellow, with light letters.
+  Page shaded;
+  for (int y = 330; y <= 470; ++y)
+    for (int x = 170; x <= 430; ++x) {
+      const float dx = (x - 300) / 130.0f, dy = (y - 400) / 70.0f, d = dx * dx + dy * dy;
+      if (d > 1) continue;
+      const uint32_t r = static_cast<uint32_t>(150 - 110 * d), g = static_cast<uint32_t>(165 - 20 * d), b = static_cast<uint32_t>(50 + 40 * d);
+      shaded.pixels[y * kWidth + x] = 0xff000000 | r << 16 | g << 8 | b;
+    }
+  for (int i = 0; i < 20; ++i) shaded.rect(230 + i % 10 * 14, 385 + i / 10 * 22, 239 + i % 10 * 14, 401 + i / 10 * 22, 0xfffafafa);
+  assert(papyrus_comic_find_balloon(shaded.pixels.data(), kWidth, kHeight, 300.0f / kWidth, 404.0f / kHeight, box, shape.data()) == 2);
+  assert(covers(box, 190, 345, 410, 455) && smaller_than(box, 290, 170));
+
+  // Without its letters the balloon is only paper, and each row knows its room.
+  assert(papyrus_comic_find_balloon(plain.pixels.data(), kWidth, kHeight, 300.0f / kWidth, 400.0f / kHeight, box, shape.data()) == 2);
+  {
+    const int left = static_cast<int>(box[0] * kWidth), y0 = static_cast<int>(box[1] * kHeight);
+    const int bw = static_cast<int>((box[2] - box[0]) * kWidth), bh = static_cast<int>((box[3] - box[1]) * kHeight);
+    std::vector<uint32_t> picture(static_cast<size_t>(bw) * bh);
+    for (int y = 0; y < bh; ++y) for (int x = 0; x < bw; ++x) picture[y * bw + x] = plain.pixels[(y + y0) * kWidth + x + left];
+    assert(papyrus_comic_cut_balloon(picture.data(), bw, bh, shape.data(), kWidth, kHeight, box, 0));
+    float rows[64] = {};
+    uint32_t paper = 0;
+    assert(papyrus_comic_blank_balloon(picture.data(), bw, bh, rows, 32, &paper) == 1);
+    for (int y = bh / 4; y < bh * 3 / 4; ++y)
+      for (int x = bw / 5; x < bw * 4 / 5; ++x) assert((picture[y * bw + x] >> 16 & 255) > 230);
+    assert((paper & 255) > 240);
+    assert(rows[32] < 0.1f && rows[33] > 0.9f);
+    assert(rows[2] > rows[32] + 0.1f && rows[3] < rows[33] - 0.1f);
+    // Only art: nothing to write on, and the picture stays.
+    std::vector<uint32_t> art(100 * 100);
+    for (size_t i = 0; i < art.size(); ++i) art[i] = 0xff000000 | (static_cast<uint32_t>(i) * 2654435761u >> 8);
+    const std::vector<uint32_t> before = art;
+    assert(!papyrus_comic_blank_balloon(art.data(), 100, 100, rows, 32, &paper));
+    assert(art == before);
+    assert(!papyrus_comic_blank_balloon(nullptr, 100, 100, rows, 32, &paper));
+  }
+
   // Taps at the edges and bad input.
   plain.find(0, 0, box);
   plain.find(kWidth, kHeight, box);

@@ -32,6 +32,14 @@ int papyrus_comic_cut_balloon(uint32_t *picture, int picture_width, int picture_
                               const uint8_t *shape, int width, int height, const float area[4],
                               int premultiplied);
 
+// Takes the letters out of `picture`, a balloon already cut out (0xAARRGGBB; only
+// opaque pixels change, so premultiplied or not is the same), and paints the paper over them, so another text can go there.
+// `rows` receives `row_count` pairs: the left and right limits of the free paper in
+// each horizontal slice, as fractions of the width; both 0 where nothing fits.
+// `paper` receives the colour under the middle of the text. 0 when there is no even
+// paper with letters, with the picture unchanged.
+int papyrus_comic_blank_balloon(uint32_t *picture, int width, int height, float *rows, int row_count, uint32_t *paper);
+
 #ifdef __cplusplus
 }
 #endif

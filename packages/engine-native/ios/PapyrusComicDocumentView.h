@@ -22,3 +22,7 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 NS_ASSUME_NONNULL_END
+
+// The balloon picture given by `onBalloonTap`, without its letters: `uri`, `rows` (free left
+// and right limits of each slice) and `paper` (#rrggbb). nil when they cannot be told apart.
+FOUNDATION_EXPORT NSDictionary *PapyrusComicBlankBalloon(NSURL *url);
