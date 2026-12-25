@@ -3,7 +3,7 @@ export type BalloonRect = { x: number; y: number; width: number; height: number 
 const SIDE_MARGIN = 20;
 /** Room for the status bar above, and for a message and the actions below. */
 const TOP_MARGIN = 72;
-const BOTTOM_MARGIN = 124;
+const BOTTOM_MARGIN = 152;
 const MAX_HEIGHT_RATIO = 0.5;
 /** Beyond this a small scan only gets blurrier. */
 const MAX_ENLARGEMENT = 7;
@@ -41,8 +41,8 @@ const MIN_FONT = 10;
 const LINE_HEIGHT = 1.18;
 /** A slice counts as part of the body of the balloon, not of its tail, from here. */
 const BODY_WIDTH = 0.45;
-/** How much of the free width a line must keep to stay on the axis of the others. */
-const CENTRED_WIDTH = 0.6;
+/** Lines on one axis read better than letters larger than this with each line on its own. */
+const CENTRED_FONT = 0.7;
 
 /** Width of the text in ems, rounded up: the font is the system's, in bold. */
 export const estimateTextWidth = (text: string): number => {
@@ -91,7 +91,7 @@ export const layoutBalloonText = (
   const top = body.from * slice;
   const bottom = body.to * slice;
   const middle = (top + bottom) / 2;
-  // Every line is centred on the same axis, unless the balloon is too lopsided there.
+  // The middle of the paper, where the lines are centred.
   let axis = 0;
   let room = 0;
   for (let row = body.from; row < body.to; row += 1) {
@@ -100,7 +100,7 @@ export const layoutBalloonText = (
   }
   axis /= room;
 
-  const place = (fontSize: number, count: number): BalloonTextLine[] | null => {
+  const place = (fontSize: number, count: number, centred: boolean): BalloonTextLine[] | null => {
     const lineHeight = fontSize * LINE_HEIGHT;
     const start = middle - (count * lineHeight) / 2;
     if (start < top || start + count * lineHeight > bottom) return null;
@@ -115,8 +115,8 @@ export const layoutBalloonText = (
         from = Math.max(from, left(row));
         to = Math.min(to, right(row));
       }
-      const half = Math.min(axis - from, to - axis);
-      if (half * 2 >= (to - from) * CENTRED_WIDTH) {
+      if (centred) {
+        const half = Math.max(0, Math.min(axis - from, to - axis));
         from = axis - half;
         to = axis + half;
       }
@@ -135,14 +135,20 @@ export const layoutBalloonText = (
     return null;
   };
 
-  for (let fontSize = Math.min(MAX_FONT, Math.floor((bottom - top) / LINE_HEIGHT)); fontSize >= MIN_FONT; fontSize -= 1) {
-    const most = Math.min(words.length, Math.floor((bottom - top) / (fontSize * LINE_HEIGHT)));
-    for (let count = 1; count <= most; count += 1) {
-      const lines = place(fontSize, count);
-      if (lines) return { fontSize, lineHeight: fontSize * LINE_HEIGHT, lines };
+  const largest = (centred: boolean): BalloonTextLayout | null => {
+    for (let fontSize = Math.min(MAX_FONT, Math.floor((bottom - top) / LINE_HEIGHT)); fontSize >= MIN_FONT; fontSize -= 1) {
+      const most = Math.min(words.length, Math.floor((bottom - top) / (fontSize * LINE_HEIGHT)));
+      for (let count = 1; count <= most; count += 1) {
+        const lines = place(fontSize, count, centred);
+        if (lines) return { fontSize, lineHeight: fontSize * LINE_HEIGHT, lines };
+      }
     }
-  }
-  return null;
+    return null;
+  };
+  const centred = largest(true);
+  if (centred?.fontSize === MAX_FONT) return centred;
+  const free = largest(false);
+  return centred && (!free || centred.fontSize >= free.fontSize * CENTRED_FONT) ? centred : free;
 };
 
 /** Black or white, whichever reads on the paper. */
