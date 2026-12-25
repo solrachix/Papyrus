@@ -389,11 +389,14 @@ public class PapyrusPdfViewerView extends View {
   public void setViewMode(String mode) {
     String normalized = mode == null ? "continuous" : mode;
     if (normalized.equals(viewMode)) return;
+    // Read from the layout on screen, before a zoom that came along moves it.
+    int page = computeVisiblePage();
     viewMode = normalized;
-    if ("single".equals(viewMode)) {
-      ensureLayout();
-      snapToPage(computeVisiblePage() - 1);
-    }
+    stopFling();
+    // Each mode places the pages differently: one per screen, or one below the other.
+    layoutDirty = true;
+    ensureLayout();
+    snapToPage(page - 1);
     invalidate();
   }
 
@@ -466,12 +469,16 @@ public class PapyrusPdfViewerView extends View {
     if (!pageRequests.onHostPage(page, SystemClock.uptimeMillis())) return;
     ensureLayout();
     if (page > pageFrames.size()) return;
-    flingScroller.forceFinished(true);
-    removeCallbacks(flingRunnable);
+    stopFling();
     offsetY = pageOffset(page - 1);
     lastStablePage = page;
     clampOffsets();
     invalidate();
+  }
+
+  private void stopFling() {
+    flingScroller.forceFinished(true);
+    removeCallbacks(flingRunnable);
   }
 
   /** Scroll offset that puts a page in place: centred alone, or below a small margin. */

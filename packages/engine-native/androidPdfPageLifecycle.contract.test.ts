@@ -36,6 +36,15 @@ describe("Android PDF page lifecycle", () => {
     expect(store).toMatch(/layoutPageSizePoints[\s\S]*pdfium\.getPageSize\(state\.document, pageIndex\)/);
   });
 
+  it("lays the pages out again when the view mode changes, on the same page", () => {
+    const viewer = sources.find((source) => source.name === "PapyrusPdfViewerView.java")!.text;
+    const start = viewer.indexOf("public void setViewMode(String mode)");
+    const body = viewer.slice(start, viewer.indexOf("\n  }", start));
+    expect(body).toMatch(
+      /page = computeVisiblePage\(\);\s*viewMode = normalized;[\s\S]*layoutDirty = true;\s*ensureLayout\(\);\s*snapToPage\(page - 1\);/
+    );
+  });
+
   it("bounds the pages kept open and closes the rest", () => {
     expect(store).toMatch(/MAX_OPEN_PAGES = \d;/);
     expect(store).toContain('getDeclaredMethod("nativeClosePage", long.class)');
