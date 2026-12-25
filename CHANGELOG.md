@@ -6,6 +6,7 @@
 
 - Android: in continuous scroll, asking a PDF for the next or previous page (`currentPage`) always takes it there. The viewer ignored the request whenever that page was already partly on screen, so the page number advanced and the page stayed put. It now ignores only the echo of a page it has just reported itself, so finger scrolling is still not pulled back.
 - Android: switching a PDF between continuous scroll and page by page with the document open lays the pages out again and stays on the same page. Before, page by page still showed pieces of the neighbouring pages until the document was reopened, and going back to continuous scroll kept one page per screen.
+- Android: changing the PDF zoom from the host (`zoom`), such as the reading settings, keeps the point at the centre of the screen, as pinching does. Before, the scroll offset stayed the same while the pages grew, so page 10 could become page 6 with the counter still at 10.
 
 ## 2026-11-30
 

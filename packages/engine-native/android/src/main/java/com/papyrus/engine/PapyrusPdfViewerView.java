@@ -389,7 +389,6 @@ public class PapyrusPdfViewerView extends View {
   public void setViewMode(String mode) {
     String normalized = mode == null ? "continuous" : mode;
     if (normalized.equals(viewMode)) return;
-    // Read from the layout on screen, before a zoom that came along moves it.
     int page = computeVisiblePage();
     viewMode = normalized;
     stopFling();
@@ -432,10 +431,24 @@ public class PapyrusPdfViewerView extends View {
   public void setZoom(float nextZoom) {
     float clamped = clamp(nextZoom, 0.5f, 5.0f);
     if (Math.abs(clamped - zoom) < 0.001f) return;
+    // Nothing on screen to hold on to until the document is laid out.
+    ViewportAnchor anchor = layoutDirty
+      ? null
+      : captureViewportAnchor(getWidth() / 2f, getHeight() / 2f);
     zoom = clamped;
     renderGeneration += 1;
-    layoutDirty = true;
-    clampOffsets();
+    if (anchor == null) {
+      layoutDirty = true;
+      clampOffsets();
+    } else {
+      stopFling();
+      ensureLayoutLight();
+      restoreViewportAnchor(anchor);
+      if ("single".equals(viewMode)) {
+        offsetY = pageOffset(anchor.pageIndex);
+        clampOffsets();
+      }
+    }
     invalidate();
   }
 

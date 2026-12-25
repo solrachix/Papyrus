@@ -45,6 +45,15 @@ describe("Android PDF page lifecycle", () => {
     );
   });
 
+  it("keeps the point at the centre of the screen when the host changes the zoom", () => {
+    const viewer = sources.find((source) => source.name === "PapyrusPdfViewerView.java")!.text;
+    const start = viewer.indexOf("public void setZoom(float nextZoom)");
+    const body = viewer.slice(start, viewer.indexOf("\n  }", start));
+    expect(body).toMatch(
+      /captureViewportAnchor\(getWidth\(\) \/ 2f, getHeight\(\) \/ 2f\);\s*zoom = clamped;[\s\S]*ensureLayoutLight\(\);\s*restoreViewportAnchor\(anchor\);/
+    );
+  });
+
   it("bounds the pages kept open and closes the rest", () => {
     expect(store).toMatch(/MAX_OPEN_PAGES = \d;/);
     expect(store).toContain('getDeclaredMethod("nativeClosePage", long.class)');
