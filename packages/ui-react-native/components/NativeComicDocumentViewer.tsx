@@ -78,8 +78,8 @@ export default function NativeComicDocumentViewer({
       onPageTap: () => onPageTap?.(),
       balloonZoom,
       onBalloonTap: (event: Parameters<NonNullable<PapyrusComicDocumentViewProps["onBalloonTap"]>>[0]) => {
-        const { page, uri, x, y, width, height } = event.nativeEvent;
-        setBalloon({ page, uri, x, y, width, height });
+        const { page, uri, x, y, width, height, shaped } = event.nativeEvent;
+        setBalloon({ page, uri, x, y, width, height, shaped });
       },
       onZoomChanged: (event: Parameters<NonNullable<PapyrusComicDocumentViewProps["onZoomChanged"]>>[0]) => {
         const nextZoom = Math.max(1, Math.min(5, event.nativeEvent.zoom));

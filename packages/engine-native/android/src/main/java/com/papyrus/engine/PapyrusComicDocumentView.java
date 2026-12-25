@@ -404,6 +404,7 @@ public final class PapyrusComicDocumentView extends FrameLayout {
     payload.putString("uri", Uri.fromFile(balloon.picture).toString());
     payload.putInt("pictureWidth", balloon.width);
     payload.putInt("pictureHeight", balloon.height);
+    payload.putBoolean("shaped", balloon.shaped);
     payload.putDouble("x", PixelUtil.toDIPFromPixel(bounds.left));
     payload.putDouble("y", PixelUtil.toDIPFromPixel(bounds.top));
     payload.putDouble("width", PixelUtil.toDIPFromPixel(bounds.width()));

@@ -15,10 +15,22 @@ extern "C" {
 // `tap_x` and `tap_y` are fractions of the picture given. On success returns 1
 // and writes left, top, right, bottom, also as fractions. Returns 0 when there is
 // no balloon there.
+//
+// `out_shape` may be null. It has room for `width` * `height` values; when the
+// outline is clear it receives 255 inside the balloon and 0 outside, and the
+// answer is PAPYRUS_COMIC_BALLOON_SHAPED.
 #define PAPYRUS_COMIC_BALLOON_REACH 0.42f
+#define PAPYRUS_COMIC_BALLOON_SHAPED 2
 
 int papyrus_comic_find_balloon(const uint32_t *pixels, int width, int height,
-                               float tap_x, float tap_y, float out_box[4]);
+                               float tap_x, float tap_y, float out_box[4], uint8_t *out_shape);
+
+// Makes everything outside the shape transparent in `picture` (0xAARRGGBB), which
+// shows `area` (left, top, right, bottom, as fractions of the shape). 0 on failure,
+// with the picture unchanged.
+int papyrus_comic_cut_balloon(uint32_t *picture, int picture_width, int picture_height,
+                              const uint8_t *shape, int width, int height, const float area[4],
+                              int premultiplied);
 
 #ifdef __cplusplus
 }

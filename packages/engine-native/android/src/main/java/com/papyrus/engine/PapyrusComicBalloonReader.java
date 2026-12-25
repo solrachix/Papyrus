@@ -28,11 +28,14 @@ final class PapyrusComicBalloonReader {
     final File picture;
     final int width;
     final int height;
-    Balloon(RectF bounds, File picture, int width, int height) {
+    /** Cut along the outline of the balloon, instead of a rectangle. */
+    final boolean shaped;
+    Balloon(RectF bounds, File picture, int width, int height, boolean shaped) {
       this.bounds = bounds;
       this.picture = picture;
       this.width = width;
       this.height = height;
+      this.shaped = shaped;
     }
   }
 
@@ -54,8 +57,9 @@ final class PapyrusComicBalloonReader {
       int width = search.getWidth(), height = search.getHeight();
       int[] pixels = new int[width * height];
       search.getPixels(pixels, 0, width, 0, 0, width, height);
+      byte[] shape = new byte[width * height];
       float[] box = PapyrusComicArchiveNative.findBalloon(pixels, width, height,
-        tapX, (tapRow - band.top) / (float) band.height());
+        tapX, (tapRow - band.top) / (float) band.height(), shape);
       if (box == null) return null;
 
       Rect area = new Rect(Math.round(box[0] * page.width), band.top + Math.round(box[1] * band.height()),
@@ -65,8 +69,21 @@ final class PapyrusComicBalloonReader {
       if (picture == null) return null;
       RectF bounds = new RectF(area.left / (float) page.width, area.top / (float) page.height,
         area.right / (float) page.width, area.bottom / (float) page.height);
-      return new Balloon(bounds, save(context, picture), picture.getWidth(), picture.getHeight());
+      Bitmap cut = box[4] > 0 ? cut(picture, shape, width, height, new float[] {
+        area.left / (float) page.width, (area.top - band.top) / (float) band.height(),
+        area.right / (float) page.width, (area.bottom - band.top) / (float) band.height(),
+      }) : null;
+      if (cut != null) picture = cut;
+      return new Balloon(bounds, save(context, picture, cut != null), picture.getWidth(), picture.getHeight(), cut != null);
     }
+  }
+
+  private static Bitmap cut(Bitmap picture, byte[] shape, int width, int height, float[] area) {
+    int pictureWidth = picture.getWidth(), pictureHeight = picture.getHeight();
+    int[] pixels = new int[pictureWidth * pictureHeight];
+    picture.getPixels(pixels, 0, pictureWidth, 0, 0, pictureWidth, pictureHeight);
+    if (!PapyrusComicArchiveNative.cutBalloon(pixels, pictureWidth, pictureHeight, shape, width, height, area)) return null;
+    return Bitmap.createBitmap(pixels, pictureWidth, pictureHeight, Bitmap.Config.ARGB_8888);
   }
 
   /** The largest power of two that keeps at least `target` pixels. */
@@ -77,14 +94,16 @@ final class PapyrusComicBalloonReader {
   }
 
   /** One picture at a time: the previous balloon is already closed. */
-  private static synchronized File save(Context context, Bitmap picture) throws IOException {
+  @SuppressWarnings("deprecation") // WEBP_LOSSY only exists since Android 11.
+  private static synchronized File save(Context context, Bitmap picture, boolean transparent) throws IOException {
     File directory = new File(context.getCacheDir(), "papyrus-comic-balloon");
     if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("Unable to create the balloon folder");
     File[] previous = directory.listFiles();
     if (previous != null) for (File file : previous) file.delete();
-    File file = new File(directory, "balloon-" + System.nanoTime() + ".jpg");
+    File file = new File(directory, "balloon-" + System.nanoTime() + (transparent ? ".webp" : ".jpg"));
     try (FileOutputStream output = new FileOutputStream(file)) {
-      if (!picture.compress(Bitmap.CompressFormat.JPEG, 92, output)) throw new IOException("Unable to save the balloon");
+      Bitmap.CompressFormat format = transparent ? Bitmap.CompressFormat.WEBP : Bitmap.CompressFormat.JPEG;
+      if (!picture.compress(format, 92, output)) throw new IOException("Unable to save the balloon");
     }
     return file;
   }

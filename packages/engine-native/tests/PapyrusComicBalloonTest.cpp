@@ -35,8 +35,8 @@ struct Page {
         rect(x + 3, y + 3, x + 8, y + 11, kPaper);
       }
   }
-  bool find(float x, float y, float box[4]) const {
-    return papyrus_comic_find_balloon(pixels.data(), kWidth, kHeight, x / kWidth, y / kHeight, box) == 1;
+  bool find(float x, float y, float box[4], uint8_t *shape = nullptr) const {
+    return papyrus_comic_find_balloon(pixels.data(), kWidth, kHeight, x / kWidth, y / kHeight, box, shape) != 0;
   }
 };
 
@@ -91,16 +91,46 @@ int main() {
   float band[4] = {};
   const int top = 20, height = 760;
   assert(papyrus_comic_find_balloon(plain.pixels.data() + top * kWidth, kWidth, height,
-                                    300.0f / kWidth, (400.0f - top) / height, band));
+                                    300.0f / kWidth, (400.0f - top) / height, band, nullptr));
   assert(plain.find(300, 400, box));
   assert(std::fabs(band[0] - box[0]) < 0.001f && std::fabs(band[2] - box[2]) < 0.001f);
   assert(std::fabs((band[1] * height + top) - box[1] * kHeight) < 2.5f);
 
+  // The outline of a closed balloon, letters included, and nothing around it.
+  std::vector<uint8_t> shape(kWidth * kHeight, 7);
+  assert(papyrus_comic_find_balloon(plain.pixels.data(), kWidth, kHeight, 300.0f / kWidth, 400.0f / kHeight, box,
+                                    shape.data()) == PAPYRUS_COMIC_BALLOON_SHAPED);
+  const auto inside = [&](int x, int y) { return shape[y * kWidth + x] == 255; };
+  assert(covers(box, 176, 334, 424, 466) && smaller_than(box, 280, 160));
+  assert(inside(300, 400) && inside(226, 372) && inside(180, 400) && inside(420, 400));
+  assert(!inside(165, 400) && !inside(180, 340) && !inside(420, 460) && !inside(700, 900));
+
+  // An open balloon keeps the rectangle and an empty shape.
+  assert(papyrus_comic_find_balloon(open.pixels.data(), kWidth, kHeight, 310.0f / kWidth, 105.0f / kHeight, box,
+                                    shape.data()) == 1);
+  for (const uint8_t value : shape) assert(value == 0);
+
+  // The picture cut along the outline, at twice the size of the search.
+  assert(papyrus_comic_find_balloon(plain.pixels.data(), kWidth, kHeight, 300.0f / kWidth, 400.0f / kHeight, box, shape.data()) == 2);
+  const int w = static_cast<int>((box[2] - box[0]) * kWidth) * 2, h = static_cast<int>((box[3] - box[1]) * kHeight) * 2;
+  for (const int premultiplied : {0, 1}) {
+    std::vector<uint32_t> picture(static_cast<size_t>(w) * h, 0xff804020);
+    assert(papyrus_comic_cut_balloon(picture.data(), w, h, shape.data(), kWidth, kHeight, box, premultiplied) == 1);
+    assert(picture[static_cast<size_t>(h / 2) * w + w / 2] == 0xff804020);
+    assert(picture[0] >> 24 == 0 && picture.back() >> 24 == 0);
+    if (premultiplied) assert(picture[0] == 0);
+  }
+  std::vector<uint32_t> untouched(4, 0xff804020);
+  const float backwards[4] = {0.5f, 0.5f, 0.4f, 0.6f};
+  assert(!papyrus_comic_cut_balloon(untouched.data(), 2, 2, shape.data(), kWidth, kHeight, backwards, 0));
+  assert(!papyrus_comic_cut_balloon(untouched.data(), 2, 2, nullptr, kWidth, kHeight, box, 0));
+  assert(untouched[0] == 0xff804020);
+
   // Taps at the edges and bad input.
   plain.find(0, 0, box);
   plain.find(kWidth, kHeight, box);
-  assert(!papyrus_comic_find_balloon(nullptr, kWidth, kHeight, 0.5f, 0.5f, box));
-  assert(!papyrus_comic_find_balloon(plain.pixels.data(), 4, 4, 0.5f, 0.5f, box));
-  assert(!papyrus_comic_find_balloon(plain.pixels.data(), kWidth, kHeight, NAN, 0.5f, box));
+  assert(!papyrus_comic_find_balloon(nullptr, kWidth, kHeight, 0.5f, 0.5f, box, nullptr));
+  assert(!papyrus_comic_find_balloon(plain.pixels.data(), 4, 4, 0.5f, 0.5f, box, nullptr));
+  assert(!papyrus_comic_find_balloon(plain.pixels.data(), kWidth, kHeight, NAN, 0.5f, box, nullptr));
   return 0;
 }

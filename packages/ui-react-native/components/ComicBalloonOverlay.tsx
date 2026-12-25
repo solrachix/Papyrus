@@ -12,6 +12,8 @@ export type ComicBalloon = BalloonRect & {
   page: number;
   /** Local picture of the balloon, replaced when another one opens. */
   uri: string;
+  /** The picture has the shape of the balloon, with a transparent background. */
+  shaped?: boolean;
 };
 
 /** The tapped balloon grows over the dimmed page; any tap closes it. */
@@ -62,6 +64,7 @@ export function ComicBalloonOverlay({
         pointerEvents="none"
         style={[
           styles.picture,
+          balloon.shaped ? null : styles.framed,
           {
             left: target.x,
             top: target.y,
@@ -100,7 +103,8 @@ export function ComicBalloonOverlay({
 
 const styles = StyleSheet.create({
   backdrop: { backgroundColor: "rgba(0, 0, 0, 0.62)" },
-  picture: { position: "absolute", borderRadius: 16, overflow: "hidden" },
+  picture: { position: "absolute" },
+  framed: { borderRadius: 16, overflow: "hidden" },
   image: { width: "100%", height: "100%" },
   actions: { position: "absolute", left: 0, right: 0, alignItems: "center" },
   action: {

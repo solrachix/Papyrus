@@ -74,8 +74,8 @@ static CGContextRef PapyrusComicCreateBalloonContext(CGImageRef page, CGRect are
 }
 
 // One picture at a time: the previous balloon is already closed.
-static NSURL *PapyrusComicSaveBalloon(UIImage *picture) {
-  NSData *data = UIImageJPEGRepresentation(picture, 0.92);
+static NSURL *PapyrusComicSaveBalloon(UIImage *picture, BOOL transparent) {
+  NSData *data = transparent ? UIImagePNGRepresentation(picture) : UIImageJPEGRepresentation(picture, 0.92);
   NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
   if (!data || !caches) return nil;
   NSString *directory = [caches stringByAppendingPathComponent:@"papyrus-comic-balloon"];
@@ -84,12 +84,27 @@ static NSURL *PapyrusComicSaveBalloon(UIImage *picture) {
   for (NSString *name in [files contentsOfDirectoryAtPath:directory error:nil]) {
     [files removeItemAtPath:[directory stringByAppendingPathComponent:name] error:nil];
   }
-  NSString *path = [directory stringByAppendingPathComponent:[NSString stringWithFormat:@"balloon-%@.jpg", NSUUID.UUID.UUIDString]];
+  NSString *path = [directory stringByAppendingPathComponent:[NSString stringWithFormat:@"balloon-%@.%@", NSUUID.UUID.UUIDString, transparent ? @"png" : @"jpg"]];
   return [data writeToFile:path atomically:YES] ? [NSURL fileURLWithPath:path] : nil;
 }
 
+// Takes the pixels of a balloon context, clears what is outside the shape and returns
+// the picture. NULL when it cannot be cut.
+static CGImageRef PapyrusComicCopyCutBalloon(NSMutableData *pixels, size_t width, size_t height,
+                                             NSData *shape, size_t shapeWidth, size_t shapeHeight, const float area[4]) {
+  if (!papyrus_comic_cut_balloon((uint32_t *)pixels.mutableBytes, (int)width, (int)height,
+        (const uint8_t *)shape.bytes, (int)shapeWidth, (int)shapeHeight, area, 1)) return NULL;
+  CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
+  CGContextRef context = CGBitmapContextCreate(pixels.mutableBytes, width, height, 8, width * 4, colorSpace,
+    (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+  CGColorSpaceRelease(colorSpace);
+  CGImageRef image = context ? CGBitmapContextCreateImage(context) : NULL;
+  if (context) CGContextRelease(context);
+  return image;
+}
+
 // Finds the balloon under `tap` (page fractions). `bounds` receives page fractions.
-static NSURL *PapyrusComicReadBalloon(NSString *path, CGPoint tap, CGRect *bounds, CGSize *pictureSize) {
+static NSURL *PapyrusComicReadBalloon(NSString *path, CGPoint tap, CGRect *bounds, CGSize *pictureSize, BOOL *shaped) {
   CGImageRef page = PapyrusComicCopyBalloonPage(path);
   if (!page) return nil;
   CGFloat pageWidth = CGImageGetWidth(page), pageHeight = CGImageGetHeight(page);
@@ -102,13 +117,14 @@ static NSURL *PapyrusComicReadBalloon(NSString *path, CGPoint tap, CGRect *bound
     size_t width = MIN((size_t)pageWidth, PapyrusComicBalloonSearchWidth);
     size_t height = MAX((size_t)1, (size_t)round(band.size.height * width / pageWidth));
     NSMutableData *pixels = [NSMutableData dataWithLength:width * height * sizeof(uint32_t)];
+    NSMutableData *shape = [NSMutableData dataWithLength:width * height];
     float box[4] = {0, 0, 0, 0};
     int found = 0;
     CGContextRef search = pixels ? PapyrusComicCreateBalloonContext(page, band, width, height, pixels.mutableBytes) : NULL;
     if (search) {
       CGContextFlush(search);
       found = papyrus_comic_find_balloon((const uint32_t *)pixels.bytes, (int)width, (int)height,
-        (float)tap.x, (float)((tapRow - top) / band.size.height), box);
+        (float)tap.x, (float)((tapRow - top) / band.size.height), box, (uint8_t *)shape.mutableBytes);
       CGContextRelease(search);
     }
     if (found) {
@@ -118,10 +134,24 @@ static NSURL *PapyrusComicReadBalloon(NSString *path, CGPoint tap, CGRect *bound
       CGFloat scale = MIN(1.0, PapyrusComicBalloonMaximumPicture / MAX(1, MAX(area.size.width, area.size.height)));
       size_t pictureWidth = MAX((size_t)1, (size_t)round(area.size.width * scale));
       size_t pictureHeight = MAX((size_t)1, (size_t)round(area.size.height * scale));
-      CGContextRef drawing = CGRectIsEmpty(area) ? NULL : PapyrusComicCreateBalloonContext(page, area, pictureWidth, pictureHeight, NULL);
-      CGImageRef picture = drawing ? CGBitmapContextCreateImage(drawing) : NULL;
+      NSMutableData *picturePixels = found == PAPYRUS_COMIC_BALLOON_SHAPED
+        ? [NSMutableData dataWithLength:pictureWidth * pictureHeight * sizeof(uint32_t)] : nil;
+      CGContextRef drawing = CGRectIsEmpty(area) ? NULL : PapyrusComicCreateBalloonContext(page, area, pictureWidth, pictureHeight, picturePixels.mutableBytes);
+      CGImageRef picture = NULL;
+      if (drawing) {
+        CGContextFlush(drawing);
+        if (picturePixels && shape) {
+          const float shown[4] = {
+            (float)(CGRectGetMinX(area) / pageWidth), (float)((CGRectGetMinY(area) - top) / band.size.height),
+            (float)(CGRectGetMaxX(area) / pageWidth), (float)((CGRectGetMaxY(area) - top) / band.size.height),
+          };
+          picture = PapyrusComicCopyCutBalloon(picturePixels, pictureWidth, pictureHeight, shape, width, height, shown);
+        }
+        *shaped = picture != NULL;
+        if (!picture) picture = CGBitmapContextCreateImage(drawing);
+      }
       if (picture) {
-        url = PapyrusComicSaveBalloon([UIImage imageWithCGImage:picture]);
+        url = PapyrusComicSaveBalloon([UIImage imageWithCGImage:picture], *shaped);
         *bounds = CGRectMake(area.origin.x / pageWidth, area.origin.y / pageHeight, area.size.width / pageWidth, area.size.height / pageHeight);
         *pictureSize = CGSizeMake(pictureWidth, pictureHeight);
         CGImageRelease(picture);
@@ -993,13 +1023,14 @@ static NSURL *PapyrusComicReadBalloon(NSString *path, CGPoint tap, CGRect *bound
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     CGRect bounds = CGRectZero;
     CGSize pictureSize = CGSizeZero;
+    BOOL shaped = NO;
     NSURL *url = nil;
     @autoreleasepool {
       char path[4096] = {};
       char error[512] = {};
       // The page itself reports what it cannot show; here the tap stays a plain tap.
       if (papyrus_comic_extract_page(engineId.UTF8String, (int)generation, (int)pageIndex, path, sizeof(path), error, sizeof(error))) {
-        url = PapyrusComicReadBalloon([NSString stringWithUTF8String:path], tap, &bounds, &pictureSize);
+        url = PapyrusComicReadBalloon([NSString stringWithUTF8String:path], tap, &bounds, &pictureSize, &shaped);
       }
     }
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -1018,6 +1049,7 @@ static NSURL *PapyrusComicReadBalloon(NSString *path, CGPoint tap, CGRect *bound
         @"uri": url.absoluteString,
         @"pictureWidth": @(pictureSize.width),
         @"pictureHeight": @(pictureSize.height),
+        @"shaped": @(shaped),
         @"x": @(frame.origin.x),
         @"y": @(frame.origin.y),
         @"width": @(frame.size.width),

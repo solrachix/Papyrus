@@ -448,6 +448,8 @@ export type PapyrusComicDocumentViewProps = ViewProps & {
       uri: string;
       pictureWidth: number;
       pictureHeight: number;
+      /** The picture is cut along the outline of the balloon, with a transparent background. */
+      shaped?: boolean;
       x: number;
       y: number;
       width: number;
