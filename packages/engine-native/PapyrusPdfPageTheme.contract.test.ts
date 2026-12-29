@@ -50,8 +50,11 @@ describe("Papyrus native PDF page themes", () => {
 
     const setDocument = method(store, "- (void)setDocument:");
     expect(setDocument).toContain("PapyrusInstallPdfPageThemeDelegate(document)");
-    expect(nativeEngine.indexOf("setDocument:document")).toBeLessThan(
-      nativeEngine.indexOf("document.pageCount")
+    // Only the viewer's load: other methods may open a PDFDocument of their own.
+    const load = method(nativeEngine, "RCT_EXPORT_METHOD(load:(NSString *)engineId");
+    expect(load).toContain("setDocument:document");
+    expect(load.indexOf("setDocument:document")).toBeLessThan(
+      load.indexOf("document.pageCount")
     );
   });
 
