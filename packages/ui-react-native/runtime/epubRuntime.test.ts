@@ -31,6 +31,19 @@ describe('EPUB runtime bridge',()=>{
   await r.send('text','load',{type:'text',source:{kind:'text',text:'sample'}});
   expect(meta()).toContain('maximum-scale=1');
  });
+ it('opens at the saved place, in its mode, without rendering the start first',async()=>{
+  const r=runtime();const cfi='epubcfi(/6/4!/4/2:10)';
+  expect((await r.send('load','load',{type:'epub',documentSessionId:'s',source:{kind:'base64',data:'AA=='},epubCfi:cfi,epubMode:'chapter-scroll'})).ok).toBe(true);
+  expect(r.renditions).toHaveLength(1);
+  expect(r.renditions[0].options.flow).toBe('scrolled-doc');
+  expect(r.renditions[0].display.mock.calls).toEqual([[cfi]]);
+ });
+ it('opens at the start when the saved place cannot be displayed',async()=>{
+  const r=runtime();const render=r.book.renderTo;
+  r.book.renderTo=vi.fn((viewer:any,options:any)=>{const rendition=render(viewer,options);rendition.display=vi.fn(async(place:string)=>{if(place!=='a.xhtml')throw new Error('bad cfi');});return rendition;});
+  expect((await r.send('load','load',{type:'epub',documentSessionId:'s',source:{kind:'base64',data:'AA=='},epubCfi:'epubcfi(/6/99!/4)'})).ok).toBe(true);
+  expect(r.renditions[0].display.mock.calls).toEqual([['epubcfi(/6/99!/4)'],['a.xhtml']]);
+ });
  it('loads paginated by default and emits visual location within the same chapter',async()=>{
   const r=runtime();expect((await r.send('load','load',{type:'epub',documentSessionId:'s',source:{kind:'base64',data:'AA=='}})).ok).toBe(true);
   expect(r.renditions[0].options.flow).toBe('paginated');

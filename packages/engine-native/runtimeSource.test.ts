@@ -74,6 +74,19 @@ describe("WebViewDocumentEngine local sources", () => {
     ).resolves.toEqual({kind: "uri", uri});
   });
 
+  it("asks the runtime to open an EPUB at the saved place and mode", async () => {
+    const engine = new WebViewDocumentEngine();
+    const request = vi.spyOn(engine as any, "request").mockResolvedValue({ pageCount: 3 });
+    vi.spyOn(engine as any, "normalizeRuntimeSource").mockResolvedValue({ kind: "uri", uri: "file:///book.epub" });
+    const cfi = "epubcfi(/6/10!/4/374/3:217)";
+
+    await engine.load({ type: "epub", source: "file:///book.epub", epubLocation: { cfi, mode: "paged" } });
+    expect(request).toHaveBeenLastCalledWith("load", expect.objectContaining({ epubCfi: cfi, epubMode: "paged" }));
+
+    await engine.load({ type: "epub", source: "file:///book.epub" });
+    expect(request.mock.calls.at(-1)?.[1]).not.toHaveProperty("epubCfi");
+  });
+
   it("normalizes data URI objects as in-memory WebView sources", async () => {
     const engine = new WebViewDocumentEngine();
 

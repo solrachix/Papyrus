@@ -161,10 +161,10 @@ describe("mobile comic runtime helpers", () => {
     expect(generationInvalidation).toBeGreaterThan(loadStart);
     expect(generationInvalidation).toBeLessThan(currentTypeAssignment);
     expect(runtime).toContain(
-      "const loadEpub = async (source, loadId, generation) =>"
+      "const loadEpub = async (source, loadId, generation, initialCfi = null) =>"
     );
     expect(runtime).toContain(
-      "const result = await loadEpub(payload.source, id, generation);"
+      "const result = await loadEpub(payload.source, id, generation, typeof payload.epubCfi === 'string' && payload.epubCfi ? payload.epubCfi : null);"
     );
   });
 
