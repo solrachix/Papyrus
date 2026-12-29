@@ -1,4 +1,6 @@
 export { default as Viewer } from "./components/Viewer";
+export { setEpubOpenLocation } from "./components/epubOpenLocation";
+export type { EpubOpenLocation } from "./components/epubOpenLocation";
 export type { ViewerProps } from "./components/Viewer";
 export type { ComicBalloonSource, ComicBalloonTranslation } from "./components/ComicBalloonOverlay";
 export { MobilePerfProvider, useMobilePerf } from "./perf/MobilePerfContext";
