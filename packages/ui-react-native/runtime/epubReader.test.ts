@@ -230,3 +230,118 @@ describe('EPUB paged turns',()=>{
   snap.destroy();expect(manager.next).toBe(next);
  });
 });
+
+it('does not take a flick over a page still scrolling for a tap',()=>{
+ const p=load(),state={mode:'chapter-scroll'},at=(y:number,screenY:number,time:number)=>({x:50,y,screenX:50,screenY,time});
+ expect(p.gesture(at(900,600,0),at(902,240,200),state)).toBe(null);
+ expect(p.gesture(at(900,600,0),at(902,602,200),state)).toBe('tap');
+});
+describe('EPUB continuous scroll', () => {
+ const HEIGHT=800;
+ // One column of chapters with a scroller, enough of epub.js "default" to run on.
+ const stack=(heights:number[],start:number)=>{
+  const d=new JSDOM('<div id="c"></div>',{runScripts:'outside-only'}),w=d.window as any;
+  w.eval(readFileSync('packages/ui-react-native/runtime/epubReader.js','utf8'));
+  const container=d.window.document.querySelector('#c') as any;let top=0;
+  Object.defineProperty(container,'clientHeight',{value:HEIGHT});
+  Object.defineProperty(container,'scrollHeight',{get:()=>views.reduce((sum:number,v:any)=>sum+v.h,0)});
+  Object.defineProperty(container,'scrollTop',{get:()=>top,set:v=>{top=Math.max(0,Math.min(v,Math.max(0,container.scrollHeight-HEIGHT)));}});
+  container.getBoundingClientRect=()=>({top:0,height:HEIGHT});
+  const views:any[]=[];
+  const section=(index:number):any=>({index,href:`${index}.xhtml`,next:()=>index+1<heights.length?section(index+1):undefined,prev:()=>index>0?section(index-1):undefined});
+  class Manager{
+   settings={axis:'vertical'};layout={name:'reflowable'};isPaginated=false;container=container;ignore=false;emitted:string[]=[];
+   views={first:()=>views[0],last:()=>views[views.length-1],find:(s:any)=>views.find(v=>v.section.index===s.index),indexOf:(v:any)=>views.indexOf(v),displayed:()=>views,remove:(v:any)=>{views.splice(views.indexOf(v),1);v.element.remove();},get length(){return views.length;}};
+   emit(name:string){this.emitted.push(name);}
+   render(){}
+   destroy(){}
+   clear(){views.splice(0).forEach(v=>v.element.remove());}
+   currentLocation(){}
+   scrolledLocation(){return [];}
+   afterDisplayed(){}
+   next(){}
+   prev(){}
+   createView(s:any){const element=d.window.document.createElement('div');const v:any={section:s,element,h:0,_height:0,displayed:false,show(){},
+    locationOf:()=>({top:300}),expand(){v.reframe(0,heights[s.index]);},reframe(_:number,h:number){v.h=v._height=h;}};
+    element.getBoundingClientRect=()=>{const at=views.slice(0,views.indexOf(v)).reduce((sum,x)=>sum+x.h,0)-top;return {top:at,height:v.h,bottom:at+v.h} as any;};return v;}
+   async add(s:any,first:boolean){const v=(this as any).createView(s);if(first){views.unshift(v);container.prepend(v.element);}else{views.push(v);container.append(v.element);}await Promise.resolve();v.displayed=true;v.contents={document:d.window.document,window:d.window};v.expand();return v;}
+   append(s:any){return this.add(s,false);}
+   prepend(s:any){return this.add(s,true);}
+   async display(s:any){this.clear();await this.add(s,false);}
+  }
+  const rendition={requireManager:()=>Manager} as any;
+  w.PapyrusEpubReader.installContinuous(rendition);
+  const m=new (rendition.requireManager())({}) as any;m.render();
+  const scroll=(to:number)=>{container.scrollTop=to;container.dispatchEvent(new d.window.Event('scroll'));};
+  const wait=(ms:number)=>new Promise(r=>setTimeout(r,ms));
+  return {m,views,scroll,wait,container,section,open:()=>m.display(section(start)),ids:()=>views.map(v=>v.section.index)};
+ };
+ it('keeps the next chapter ready below and adds the previous one without moving the text',async()=>{
+  const s=stack([3000,3000,3000,3000,3000,3000],2);await s.open();
+  const screenTop=()=>s.views.find(v=>v.section.index===2).element.getBoundingClientRect().top;
+  await s.wait(20);expect(s.ids()).toEqual([1,2]);expect(screenTop()).toBe(0);
+  s.scroll(3000+1600);await s.wait(10);
+  expect(s.ids()).toEqual([1,2,3]);expect(screenTop()).toBe(-1600);
+ });
+ it('never changes what is above the reader while the page is moving',async()=>{
+  const s=stack(Array(12).fill(3000),0);await s.open();await s.wait(20);
+  for(let i=1;i<=60;i++){s.scroll(i*400);await s.wait(5);expect(s.ids()[0]).toBe(0);}
+  await s.wait(500);
+  // Still: far chapters are closed and the text stays where it was.
+  expect(s.ids()[0]).toBeGreaterThan(0);expect(s.views.length).toBeLessThan(8);
+ });
+ it('reports only what the reader moved when chapters enter or leave above',async()=>{
+  const s=stack(Array(12).fill(3000),4);await s.open();const start=s.m.papyrusTravel();
+  await s.wait(300);expect(s.ids()[0]).toBeLessThan(4);expect(s.m.papyrusTravel()).toBe(start);
+  const from=s.container.scrollTop;for(let i=1;i<=40;i++){s.scroll(from+i*400);await s.wait(2);}
+  expect(s.m.papyrusTravel()).toBe(start+16000);const first=s.ids()[0];
+  await s.wait(500);expect(s.ids()[0]).toBeGreaterThan(first);expect(s.m.papyrusTravel()).toBe(start+16000);
+  const top=stack([3000,3000],0);await top.open();expect(top.m.papyrusTravel()).toBe(0);
+ });
+ it('goes to a target in an open chapter without rebuilding the column',async()=>{
+  const s=stack([3000,3000,3000],0);await s.open();s.scroll(1500);await s.wait(20);const open=s.views[1];
+  await s.m.display(s.section(1),'epubcfi(/6/4!/4/2)');
+  expect(s.views.indexOf(open)).toBe(1);expect(s.container.scrollTop).toBe(3300);
+ });
+ it('keeps fixed layout and vertical writing on one chapter at a time',async()=>{
+  const s=stack([3000,3000],0);s.m.layout.name='pre-paginated';await s.open();s.scroll(2200);await s.wait(300);expect(s.ids()).toEqual([0]);
+ });
+});
+
+it('counts sibling positions once per parsed chapter with the same result',()=>{
+ const p=load(),d=new JSDOM('<body><p>a</p>x<b>b</b>y<i>c</i></body>');let slow=0;
+ class CFI{position(node:any){slow++;const list=node.nodeType===1?Array.from(node.parentNode.children):Array.from(node.parentNode.childNodes).filter((n:any)=>n.nodeType===3);return list.indexOf(node);}}
+ const nodes=Array.from(d.window.document.body.childNodes),read=()=>nodes.map(n=>new CFI().position(n));
+ const original=CFI.prototype.position,expected=read(),locations={parse:read};slow=0;
+ p.installFastLocations(locations,CFI);
+ expect(locations.parse()).toEqual(expected);expect(slow).toBe(0);expect(CFI.prototype.position).toBe(original);
+});
+
+describe('chapters on WebKit',()=>{
+ const chapter=(body:string)=>new JSDOM(`<html xmlns="http://www.w3.org/1999/xhtml"><head><title>t</title></head><body>${body}</body></html>`,{contentType:'application/xhtml+xml'}).window.document;
+ it('takes the book code out and adds the policy before anything else, for a document or its root',()=>{
+  for(const pick of [(d:Document)=>d,(d:Document)=>d.documentElement]){
+   const doc=chapter('<script>a()</script><svg xmlns="http://www.w3.org/2000/svg" onload="b()"><script>c()</script></svg><img src="x" onerror="d()"/><iframe srcdoc="x"></iframe><a href=" java&#9;script:e()">x</a><a href="c2.xhtml">ok</a>');
+   load().disarm(pick(doc));
+   expect(doc.getElementsByTagName('*').length).toBeGreaterThan(5);
+   expect(doc.documentElement.outerHTML).not.toMatch(/<script|<iframe|onload|onerror|e\(\)/);
+   expect(doc.querySelector('a[href="c2.xhtml"]')).not.toBeNull();
+   const first=doc.getElementsByTagName('head')[0].firstElementChild!;
+   expect(first.getAttribute('http-equiv')).toBe('Content-Security-Policy');expect(first.getAttribute('content')).toContain("script-src 'none'");
+  }
+ });
+ it('only allows scripted frames on WebKit, with the filter in place',()=>{
+  const p=load(),hooks:any[]=[],book={spine:{hooks:{content:{register:(fn:any)=>hooks.push(fn)}}}};
+  expect(p.installScriptedFrames(book,'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36')).toBe(false);expect(hooks).toHaveLength(0);
+  expect(p.installScriptedFrames(book,'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148')).toBe(true);expect(hooks).toEqual([p.disarm]);
+  expect(p.installScriptedFrames({},'AppleWebKit')).toBe(false);
+ });
+});
+it('takes places and highlights from a reader that names files from the archive root',()=>{
+ const p=load(),items=[{href:'t/c1.xhtml',cfiBase:'/6/2'},{href:'t/c2.xhtml',cfiBase:'/6/4'}];
+ expect(p.placeTarget('OEBPS/t/c2.xhtml#papyrus-progress=0.5',items)).toBe('t/c2.xhtml#papyrus-progress=0.5');
+ expect(p.placeTarget('epubcfi(/6/4!/4)',items)).toBe('epubcfi(/6/4!/4)');expect(p.placeTarget('zz.xhtml#papyrus-progress=0.5',items)).toBe(null);
+ expect(p.localAnnotation({id:'a',anchor:{href:'OEBPS/t/c2.xhtml',quote:'oi'}},items)).toMatchObject({id:'a',anchor:{version:1,kind:'epub-cfi',href:'t/c2.xhtml',spineIndex:1,quote:'oi'}});
+ expect(p.localAnnotation({id:'r',readiumLocator:{href:'OEBPS/t/c1.xhtml',text:{before:'a ',highlight:'oi',after:' b'}}},items).anchor).toMatchObject({href:'t/c1.xhtml',quote:'oi',prefix:'a ',suffix:' b'});
+ const own={id:'b',anchor:{cfiRange:'epubcfi(/6/2!/4)',quote:'x'}};expect(p.localAnnotation(own,items)).toBe(own);
+});
