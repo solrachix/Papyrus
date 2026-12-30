@@ -47,9 +47,10 @@ it('captures finger or pencil input only in EPUB ink mode and cancels incomplete
  const renderer=annotations.install(contents,{href:'chapter.xhtml',spineIndex:0,documentId:'file1',isCurrent:()=>current,pageWidth:()=>400,annotations:()=>commits,labels:()=>({}),onTap:()=>{},onInkCommit:(annotation:any)=>commits.push(annotation)});
  const flush=()=>{const tasks=queue;queue=[];tasks.forEach(cb=>cb(0));};
  const canvas=document.querySelector('[data-papyrus-ink-capture]') as HTMLCanvasElement;
- expect(canvas.style.width).toBe('412px');expect(canvas.style.height).toBe('839px');expect(canvas.width).toBeLessThanOrEqual(1236);
  const event=(name:string,x:number,y:number,pointerId=1)=>{const input=new MouseEvent(name,{bubbles:true,cancelable:true,button:0,clientX:x,clientY:y});Object.defineProperty(input,'pointerId',{value:pointerId});canvas.dispatchEvent(input);};
- renderer.setInkMode({enabled:true,color:'#2563eb',opacity:1,strokeWidth:.006});event('pointerdown',12,14);event('pointermove',22,14);expect(cfiCalls).toBe(0);event('pointerup',32,14);
+ renderer.setInkMode({enabled:true,color:'#2563eb',opacity:1,strokeWidth:.006});
+ expect(canvas.style.width).toBe('412px');expect(canvas.style.height).toBe('839px');expect(canvas.width).toBeLessThanOrEqual(1236);
+ event('pointerdown',12,14);event('pointermove',22,14);expect(cfiCalls).toBe(0);event('pointerup',32,14);
  expect(commits).toHaveLength(1);expect(commits[0]).toMatchObject({type:'ink',anchor:{kind:'epub-cfi',href:'chapter.xhtml',documentId:'file1'},epubInk:{kind:'epub-ink',segments:[{href:'chapter.xhtml'}]}});expect(commits[0].epubInk.segments[0].points.length).toBeGreaterThanOrEqual(2);
  renderer.schedule();flush();expect(document.querySelectorAll('[data-epub-ink-id] path')).toHaveLength(1);
  const rangesBeforeLongStroke=rangeCalls,cfiBeforeLongStroke=cfiCalls;event('pointerdown',12,14);event('pointermove',162,14);expect(cfiCalls).toBe(cfiBeforeLongStroke);event('pointerup',312,14);
@@ -123,9 +124,11 @@ it('keeps the live preview aligned to the iframe viewport when the EPUB body is 
    href:'chapter.xhtml',spineIndex:0,isCurrent:()=>true,annotations:()=>[],labels:()=>({}),onTap:()=>{},
   });
   const canvas=document.querySelector('[data-papyrus-ink-capture]') as HTMLCanvasElement;
+  // Pen off: no chapter-sized canvas in memory.
+  expect(canvas.width).toBe(1);
+  renderer.setInkMode({enabled:true,preset:'ink',color:'#2563eb',opacity:1,strokeWidth:.006});
   expect(canvas.style.width).toBe('390px');
   expect(canvas.style.height).toBe('844px');
-  renderer.setInkMode({enabled:true,preset:'ink',color:'#2563eb',opacity:1,strokeWidth:.006});
   const event=(name:string,x:number,y:number)=>{
    const input=new MouseEvent(name,{bubbles:true,cancelable:true,button:0,clientX:x,clientY:y});
    Object.defineProperty(input,'pointerId',{value:7});

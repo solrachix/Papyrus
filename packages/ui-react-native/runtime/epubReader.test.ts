@@ -230,3 +230,76 @@ describe('EPUB paged turns',()=>{
   snap.destroy();expect(manager.next).toBe(next);
  });
 });
+
+describe('EPUB continuous scroll', () => {
+ const HEIGHT=800;
+ // One column of chapters with a scroller, enough of epub.js "default" to run on.
+ const stack=(heights:number[],start:number)=>{
+  const d=new JSDOM('<div id="c"></div>',{runScripts:'outside-only'}),w=d.window as any;
+  w.eval(readFileSync('packages/ui-react-native/runtime/epubReader.js','utf8'));
+  const container=d.window.document.querySelector('#c') as any;let top=0;
+  Object.defineProperty(container,'clientHeight',{value:HEIGHT});
+  Object.defineProperty(container,'scrollHeight',{get:()=>views.reduce((sum:number,v:any)=>sum+v.h,0)});
+  Object.defineProperty(container,'scrollTop',{get:()=>top,set:v=>{top=Math.max(0,Math.min(v,Math.max(0,container.scrollHeight-HEIGHT)));}});
+  container.getBoundingClientRect=()=>({top:0,height:HEIGHT});
+  const views:any[]=[];
+  const section=(index:number):any=>({index,href:`${index}.xhtml`,next:()=>index+1<heights.length?section(index+1):undefined,prev:()=>index>0?section(index-1):undefined});
+  class Manager{
+   settings={axis:'vertical'};layout={name:'reflowable'};isPaginated=false;container=container;ignore=false;emitted:string[]=[];
+   views={first:()=>views[0],last:()=>views[views.length-1],find:(s:any)=>views.find(v=>v.section.index===s.index),indexOf:(v:any)=>views.indexOf(v),displayed:()=>views,remove:(v:any)=>{views.splice(views.indexOf(v),1);v.element.remove();},get length(){return views.length;}};
+   emit(name:string){this.emitted.push(name);}
+   render(){}
+   destroy(){}
+   clear(){views.splice(0).forEach(v=>v.element.remove());}
+   currentLocation(){}
+   scrolledLocation(){return [];}
+   afterDisplayed(){}
+   next(){}
+   prev(){}
+   createView(s:any){const element=d.window.document.createElement('div');const v:any={section:s,element,h:0,_height:0,displayed:false,show(){},
+    locationOf:()=>({top:300}),expand(){v.reframe(0,heights[s.index]);},reframe(_:number,h:number){v.h=v._height=h;}};
+    element.getBoundingClientRect=()=>{const at=views.slice(0,views.indexOf(v)).reduce((sum,x)=>sum+x.h,0)-top;return {top:at,height:v.h,bottom:at+v.h} as any;};return v;}
+   async add(s:any,first:boolean){const v=(this as any).createView(s);if(first){views.unshift(v);container.prepend(v.element);}else{views.push(v);container.append(v.element);}await Promise.resolve();v.displayed=true;v.contents={document:d.window.document,window:d.window};v.expand();return v;}
+   append(s:any){return this.add(s,false);}
+   prepend(s:any){return this.add(s,true);}
+   async display(s:any){this.clear();await this.add(s,false);}
+  }
+  const rendition={requireManager:()=>Manager} as any;
+  w.PapyrusEpubReader.installContinuous(rendition);
+  const m=new (rendition.requireManager())({}) as any;m.render();
+  const scroll=(to:number)=>{container.scrollTop=to;container.dispatchEvent(new d.window.Event('scroll'));};
+  const wait=(ms:number)=>new Promise(r=>setTimeout(r,ms));
+  return {m,views,scroll,wait,container,section,open:()=>m.display(section(start)),ids:()=>views.map(v=>v.section.index)};
+ };
+ it('keeps the next chapter ready below and adds the previous one without moving the text',async()=>{
+  const s=stack([3000,3000,3000,3000,3000,3000],2);await s.open();
+  const screenTop=()=>s.views.find(v=>v.section.index===2).element.getBoundingClientRect().top;
+  await s.wait(20);expect(s.ids()).toEqual([1,2]);expect(screenTop()).toBe(0);
+  s.scroll(3000+1600);await s.wait(10);
+  expect(s.ids()).toEqual([1,2,3]);expect(screenTop()).toBe(-1600);
+ });
+ it('never changes what is above the reader while the page is moving',async()=>{
+  const s=stack(Array(12).fill(3000),0);await s.open();await s.wait(20);
+  for(let i=1;i<=60;i++){s.scroll(i*400);await s.wait(5);expect(s.ids()[0]).toBe(0);}
+  await s.wait(500);
+  // Still: far chapters are closed and the text stays where it was.
+  expect(s.ids()[0]).toBeGreaterThan(0);expect(s.views.length).toBeLessThan(8);
+ });
+ it('goes to a target in an open chapter without rebuilding the column',async()=>{
+  const s=stack([3000,3000,3000],0);await s.open();s.scroll(1500);await s.wait(20);const open=s.views[1];
+  await s.m.display(s.section(1),'epubcfi(/6/4!/4/2)');
+  expect(s.views.indexOf(open)).toBe(1);expect(s.container.scrollTop).toBe(3300);
+ });
+ it('keeps fixed layout and vertical writing on one chapter at a time',async()=>{
+  const s=stack([3000,3000],0);s.m.layout.name='pre-paginated';await s.open();s.scroll(2200);await s.wait(300);expect(s.ids()).toEqual([0]);
+ });
+});
+
+it('counts sibling positions once per parsed chapter with the same result',()=>{
+ const p=load(),d=new JSDOM('<body><p>a</p>x<b>b</b>y<i>c</i></body>');let slow=0;
+ class CFI{position(node:any){slow++;const list=node.nodeType===1?Array.from(node.parentNode.children):Array.from(node.parentNode.childNodes).filter((n:any)=>n.nodeType===3);return list.indexOf(node);}}
+ const nodes=Array.from(d.window.document.body.childNodes),read=()=>nodes.map(n=>new CFI().position(n));
+ const original=CFI.prototype.position,expected=read(),locations={parse:read};slow=0;
+ p.installFastLocations(locations,CFI);
+ expect(locations.parse()).toEqual(expected);expect(slow).toBe(0);expect(CFI.prototype.position).toBe(original);
+});

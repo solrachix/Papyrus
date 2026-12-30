@@ -212,6 +212,171 @@
     manager.next=snappedNext;manager.prev=snappedPrev;
     return {destroy:function(){if(manager.next===snappedNext)manager.next=next;if(manager.prev===snappedPrev)manager.prev=prev;}};
   }
+  // Book percentages need a CFI every 150 characters. epub.js counts a node's
+  // siblings from the first one for each CFI, which blocked the page for
+  // seconds in chapters with thousands of paragraphs. While one chapter is
+  // parsed (a detached document that does not change) count them once.
+  function installFastLocations(locations,CFI){
+    var proto=CFI && CFI.prototype;
+    if(!locations || typeof locations.parse!=='function' || !proto || typeof proto.position!=='function')return;
+    var parse=locations.parse;
+    locations.parse=function(){
+      var position=proto.position,parents=new Map();
+      proto.position=function(node){
+        var parent=node && node.parentNode;
+        if(!parent || (node.nodeType!==1 && node.nodeType!==3))return position.apply(this,arguments);
+        var index=parents.get(parent);
+        if(!index){
+          var elements=0,texts=0;index=new Map();parents.set(parent,index);
+          for(var child=parent.firstChild;child;child=child.nextSibling){
+            if(child.nodeType===1)index.set(child,elements++);
+            else if(child.nodeType===3)index.set(child,texts++);
+          }
+        }
+        return index.has(node)?index.get(node):position.apply(this,arguments);
+      };
+      try{return parse.apply(this,arguments);}finally{proto.position=position;}
+    };
+  }
+  // Continuous scroll: chapters stacked in one column, like a single long
+  // sheet. epub.js "default" shows one chapter at a time and its own
+  // "continuous" manager changes the content above the reader while it moves,
+  // which stalls the page (writing scrollTop cancels the momentum on iOS).
+  // Here the next chapter is always ready below, and whatever happens above
+  // the reader (adding the previous chapter, dropping far ones) waits until
+  // the page is still.
+  var FLOW_AHEAD=2.5,FLOW_BEHIND=3,FLOW_KEEP=8,FLOW_STILL_MS=180;
+  function installContinuous(rendition){
+    var requireManager=rendition.requireManager;
+    rendition.requireManager=function(){
+      var Manager=requireManager.apply(this,arguments);
+      return function(options){return continuous(new Manager(options));};
+    };
+  }
+  function continuous(m){
+    var run=0,loading=null,timer=null,movedAt=0,touching=false,failed={},base={};
+    ['render','display','next','prev','clear','destroy','afterDisplayed','createView','currentLocation'].forEach(function(name){base[name]=m[name];});
+    // Vertical writing and fixed layout keep one chapter at a time.
+    function active(){return Boolean(m.container && m.views && !m.isPaginated && m.settings.axis==='vertical' && m.layout && m.layout.name!=='pre-paginated');}
+    function height(){return Math.max(1,m.container.clientHeight);}
+    function topOf(view){return view.element.getBoundingClientRect().top-m.container.getBoundingClientRect().top+m.container.scrollTop;}
+    function setTop(value){
+      var before=m.container.scrollTop;m.ignore=true;m.container.scrollTop=value;
+      // Nothing moved: no scroll event will come to clear the flag.
+      if(m.container.scrollTop===before)m.ignore=false;
+      m.scrollTop=m.container.scrollTop;
+    }
+    function still(){return !touching && Date.now()-movedAt>=FLOW_STILL_MS;}
+    function selected(view){try{var s=view.contents.window.getSelection();return Boolean(s && !s.isCollapsed);}catch(_){return false;}}
+    function later(){clearTimeout(timer);timer=setTimeout(function(){timer=null;grow();},FLOW_STILL_MS+20);}
+    // WebKit postpones the layout callbacks of a frame that is off screen, so a
+    // chapter would only take its real height when the reader reaches it, and
+    // the text would jump. Measure it here, before it is seen.
+    function measure(view){
+      for(var i=0;i<12 && view.displayed && view.contents;i++){
+        var before=view._height;
+        try{view.expand();}catch(_){return;}
+        if(Math.abs(view._height-before)<1)return;
+      }
+    }
+    function watch(view){
+      var doc=view.contents && view.contents.document,mine=run;
+      if(!doc)return;
+      function again(){if(mine===run && m.views.indexOf(view)>=0)measure(view);}
+      Array.prototype.forEach.call(doc.images || [],function(image){if(!image.complete){image.addEventListener('load',again);image.addEventListener('error',again);}});
+      if(doc.fonts && doc.fonts.ready)doc.fonts.ready.then(again);
+      measure(view);
+    }
+    function add(section,above){
+      var mine=run,view;
+      loading=(above?m.prepend(section):m.append(section)).then(function(){
+        if(mine!==run)return;
+        view=above?m.views.first():m.views.last();watch(view);view.show();
+      },function(){failed[section.index]=true;}).then(function(){if(mine===run){loading=null;grow();}});
+      // A chapter that fails to load must not leave a hole that is retried forever.
+      return loading;
+    }
+    function drop(view,above){
+      var size=above?view.element.getBoundingClientRect().height:0,at=m.container.scrollTop;
+      m.emit('removed',view);m.views.remove(view);
+      if(above)setTop(at-size);
+    }
+    function grow(){
+      if(loading || !active() || !m.views.length)return;
+      var at=m.container.scrollTop,h=height(),first=m.views.first(),last=m.views.last(),section;
+      if(!first.displayed || !last.displayed)return;
+      if(m.container.scrollHeight-at-h<h*FLOW_AHEAD && (section=last.section.next()) && !failed[section.index]){add(section,false);return;}
+      if(!still()){later();return;}
+      if(at<h*FLOW_BEHIND && (section=first.section.prev()) && !failed[section.index]){add(section,true);return;}
+      while(m.views.length>1 && (first=m.views.first()) && topOf(first)+first.element.getBoundingClientRect().height<m.container.scrollTop-h*FLOW_KEEP && !selected(first))drop(first,true);
+      while(m.views.length>1 && (last=m.views.last()) && topOf(last)>m.container.scrollTop+h*(FLOW_KEEP+1) && !selected(last))drop(last,false);
+    }
+    function moved(){movedAt=Date.now();if(!loading)grow();later();}
+    function touch(e){touching=Boolean(e.touches && e.touches.length);if(!touching)later();}
+    m.render=function(){
+      var result=base.render.apply(m,arguments);
+      // Browsers that anchor the scroll themselves would compensate twice.
+      m.container.style.overflowAnchor='none';
+      m.container.setAttribute('data-papyrus-continuous','');
+      var doc=m.container.ownerDocument;
+      if(doc && doc.head && !doc.getElementById('papyrus-continuous')){
+        var style=doc.createElement('style');style.id='papyrus-continuous';
+        // Drawn over the page so it takes no height from the chapters.
+        style.textContent='[data-papyrus-continuous]>.epub-view{position:relative}[data-papyrus-continuous]>.epub-view+.epub-view::before{content:"";position:absolute;z-index:1;top:28px;left:0;right:0;height:1px;background:currentColor;opacity:.16;pointer-events:none}';
+        doc.head.appendChild(style);
+      }
+      m.container.addEventListener('scroll',moved,{passive:true});
+      return result;
+    };
+    m.clear=function(){run+=1;loading=null;failed={};touching=false;clearTimeout(timer);timer=null;return base.clear.apply(m,arguments);};
+    m.destroy=function(){if(m.container)m.container.removeEventListener('scroll',moved);var result=base.destroy.apply(m,arguments);clearTimeout(timer);return result;};
+    m.afterDisplayed=function(view){
+      var doc=view.contents && view.contents.document;
+      if(doc)['touchstart','touchend','touchcancel'].forEach(function(name){doc.addEventListener(name,touch,{passive:true});});
+      return base.afterDisplayed.apply(m,arguments);
+    };
+    // A chapter above the reader changed height: keep the text in place. The
+    // offset is read before the change because a shrinking chapter clamps it.
+    m.counter=function(){};
+    m.createView=function(){
+      var view=base.createView.apply(m,arguments),reframe=view.reframe;
+      view.reframe=function(){
+        if(!active() || !view.element.parentNode)return reframe.apply(view,arguments);
+        var at=m.container.scrollTop,box=view.element.getBoundingClientRect(),top=topOf(view),bottom=top+box.height;
+        // With only its last lines on screen, a chapter is anchored by its end.
+        var above=view!==m.views.last() && (bottom<=at+1 || top<at && bottom<=at+height());
+        var result=reframe.apply(view,arguments),delta=above?view.element.getBoundingClientRect().height-box.height:0;
+        if(delta)setTop(at+delta);
+        return result;
+      };
+      return view;
+    };
+    m.display=function(section,target){
+      var view=active() && section?m.views.find(section):null;
+      if(!view || !view.displayed)return base.display.apply(m,arguments).then(function(result){
+        if(active() && m.views.length)watch(m.views.first());
+        setTimeout(grow,0);return result;
+      });
+      // After a font or spacing change the open chapters still have old heights.
+      m.views.displayed().forEach(measure);
+      var top=topOf(view);
+      if(target && target!==section.href && typeof target!=='number')top+=view.locationOf(target).top;
+      setTop(top);later();
+      return Promise.resolve();
+    };
+    // No pages to turn: move by almost a screen, keeping the last lines in view.
+    function screen(direction){
+      if(!active())return direction>0?base.next.call(m):base.prev.call(m);
+      return Promise.resolve(loading).then(function(){m.container.scrollBy({top:direction*Math.round(height()*.88),behavior:'smooth'});});
+    }
+    m.next=function(){return screen(1);};
+    m.prev=function(){return screen(-1);};
+    // Every stop asks for the location, and epub.js lays all open chapters out
+    // again first. Sizes only change through resize(), which already does it.
+    m.currentLocation=function(){return active()?(m.location=m.scrolledLocation()):base.currentLocation.apply(m,arguments);};
+    m.papyrusContinuous=active;
+    return m;
+  }
   // Bounding rect of a chapter selection in the WebView viewport. The range
   // rect is relative to the chapter iframe; the iframe rect already includes
   // the manager container scroll (paged columns and chapter-scroll alike).
@@ -277,7 +442,7 @@
     doc.addEventListener('touchstart',begin,{passive:true});doc.addEventListener('touchmove',move,{passive:true});doc.addEventListener('touchend',end,{passive:true});doc.addEventListener('touchcancel',cancel,{passive:true});doc.addEventListener('click',link);
     return function(){showPull(null);doc.removeEventListener('touchstart',begin);doc.removeEventListener('touchmove',move);doc.removeEventListener('touchend',end);doc.removeEventListener('touchcancel',cancel);doc.removeEventListener('click',link);};
   }
-  root.PapyrusEpubReader={mode:mode,validCfi:validCfi,options:options,gesture:gesture,chapterPull:chapterPull,location:location,installResizeAnchor:installResizeAnchor,installPageSnap:installPageSnap,selectionRect:selectionRect,typography:typography,typographyCss:typographyCss,registerFonts:registerFonts,install:install};
+  root.PapyrusEpubReader={mode:mode,validCfi:validCfi,options:options,gesture:gesture,chapterPull:chapterPull,location:location,installResizeAnchor:installResizeAnchor,installPageSnap:installPageSnap,installContinuous:installContinuous,installFastLocations:installFastLocations,selectionRect:selectionRect,typography:typography,typographyCss:typographyCss,registerFonts:registerFonts,install:install};
 })(typeof window==='undefined'?globalThis:window);
 
 /* @papyrus-epub-reader:end */
@@ -482,6 +647,9 @@
     doc.documentElement.appendChild(inkCanvas);
     var inkContext = null; try { if(typeof win.CanvasRenderingContext2D==='function')inkContext = inkCanvas.getContext('2d'); } catch (_) {}
     function resizeCanvas() {
+      // The capture canvas covers the whole chapter: with the pen off it stays
+      // 1x1 instead of holding tens of megabytes per open chapter.
+      if(!inkConfig.enabled){inkCanvas.style.width=inkCanvas.style.height='1px';inkCanvas.width=inkCanvas.height=1;return;}
       var ratio = Math.max(1,Math.min(3,win.devicePixelRatio || 1));
       var width=Math.max(1,Math.min(4096,win.innerWidth||1));
       var height=Math.max(1,Math.min(4096,win.innerHeight||1));
@@ -512,7 +680,9 @@
       }
       return entries;
     }
-    function rebuildSpatialIndex() { spatialIndex=createSpatialIndex(collectTextRects(),64); rangeCache.clear(); }
+    // Only the pen reads the index, and measuring every line of a chapter is
+    // slow: build it with the pen on, drop it otherwise.
+    function rebuildSpatialIndex() { spatialIndex=inkConfig.enabled?createSpatialIndex(collectTextRects(),64):null; rangeCache.clear(); }
     function inkViewportExtent() {
       var root=doc.documentElement,body=doc.body,bodyRect=body.getBoundingClientRect();
       var width=root.clientWidth||body.clientWidth||bodyRect.width||win.innerWidth||1;
@@ -740,7 +910,7 @@
     win.addEventListener('resize',handleResize);win.addEventListener('scroll',schedule); doc.addEventListener('load',handleDocumentLoad,true);
     if (doc.fonts && doc.fonts.ready) doc.fonts.ready.then(function(){if(alive){rebuildSpatialIndex();schedule();}});
     schedule();
-    return {schedule:schedule, setInkMode:function(config){var preset=['ink','highlight','underline','eraser'].indexOf(config?.preset)>=0?config.preset:'ink';inkConfig={enabled:!!config?.enabled,preset:preset,color:/^#[0-9a-f]{6}$/i.test(config?.color)?config.color:'#2563eb',opacity:Number.isFinite(config?.opacity)?Math.max(0,Math.min(1,config.opacity)):1,strokeWidth:Number.isFinite(config?.strokeWidth)?Math.max(0.0025,Math.min(0.02,config.strokeWidth)):0.006};inkCanvas.style.pointerEvents=inkConfig.enabled?'auto':'none';if(!inkConfig.enabled)cancelGesture();}, invalidateLayout:rebuildAndSchedule, hit:function(x,y){return hitRegions.some(function(item){return item.rects.some(function(r){return x>=r.left && x<=r.right && y>=r.top && y<=r.bottom;});});}, range:function(anchor){return resolveRange(contents,anchor);}, destroy:function(){alive=false;cancelGesture();if(frame)win.cancelAnimationFrame(frame);if(observer)observer.disconnect();win.removeEventListener('resize',handleResize);win.removeEventListener('scroll',schedule);win.removeEventListener('blur',pointerCancel);doc.removeEventListener('load',handleDocumentLoad,true);doc.removeEventListener('click',tapMarkup);inkCanvas.removeEventListener('pointerdown',pointerDown);inkCanvas.removeEventListener('pointermove',pointerMove);inkCanvas.removeEventListener('pointerup',pointerUp);inkCanvas.removeEventListener('pointercancel',pointerCancel);inkCanvas.removeEventListener('lostpointercapture',pointerCancel);inkCanvas.remove();previewSvg.remove();overlay.remove();doc.body.style.position=originalPosition;registry.clear();inkRegistry.clear();inkHitPaths.clear();rangeCache.clear();}};
+    return {schedule:schedule, setInkMode:function(config){var wasEnabled=inkConfig.enabled;var preset=['ink','highlight','underline','eraser'].indexOf(config?.preset)>=0?config.preset:'ink';inkConfig={enabled:!!config?.enabled,preset:preset,color:/^#[0-9a-f]{6}$/i.test(config?.color)?config.color:'#2563eb',opacity:Number.isFinite(config?.opacity)?Math.max(0,Math.min(1,config.opacity)):1,strokeWidth:Number.isFinite(config?.strokeWidth)?Math.max(0.0025,Math.min(0.02,config.strokeWidth)):0.006};inkCanvas.style.pointerEvents=inkConfig.enabled?'auto':'none';if(!inkConfig.enabled)cancelGesture();if(inkConfig.enabled!==wasEnabled){resizeCanvas();rebuildSpatialIndex();}}, invalidateLayout:rebuildAndSchedule, hit:function(x,y){return hitRegions.some(function(item){return item.rects.some(function(r){return x>=r.left && x<=r.right && y>=r.top && y<=r.bottom;});});}, range:function(anchor){return resolveRange(contents,anchor);}, destroy:function(){alive=false;cancelGesture();if(frame)win.cancelAnimationFrame(frame);if(observer)observer.disconnect();win.removeEventListener('resize',handleResize);win.removeEventListener('scroll',schedule);win.removeEventListener('blur',pointerCancel);doc.removeEventListener('load',handleDocumentLoad,true);doc.removeEventListener('click',tapMarkup);inkCanvas.removeEventListener('pointerdown',pointerDown);inkCanvas.removeEventListener('pointermove',pointerMove);inkCanvas.removeEventListener('pointerup',pointerUp);inkCanvas.removeEventListener('pointercancel',pointerCancel);inkCanvas.removeEventListener('lostpointercapture',pointerCancel);inkCanvas.remove();previewSvg.remove();overlay.remove();doc.body.style.position=originalPosition;registry.clear();inkRegistry.clear();inkHitPaths.clear();rangeCache.clear();}};
   }
   return {validAnchor:validAnchor,simplifyPath:simplifyPath,compactGesturePoints:compactGesturePoints,densifyPath:densifyPath,createSpatialIndex:createSpatialIndex,queryNearestTextRect:queryNearestTextRect,recoverRange:recoverRange,resolveRange:resolveRange,selection:selection,inkHitAt:inkHitAt,install:install};
 });
@@ -1754,13 +1924,16 @@
   // target (TOC entry, annotation) land that far below the top, so headings
   // are not hidden. Ordinary scrolling is not offset.
   let epubTargetTopInset = 0;
+  const EPUB_CHAPTER_GAP = 64;
   const EPUB_TARGET_INSET_STYLE_ID = 'papyrus-target-inset';
   const epubTargetInset = () => epubViewMode === 'single' ? 0 : epubTargetTopInset;
   const applyEpubTargetInsetToContents = (contents) => {
     const doc = contents && contents.document;
     if (!doc || !doc.head) return;
     let style = doc.getElementById(EPUB_TARGET_INSET_STYLE_ID);
-    const inset = epubTargetInset();
+    // Stacked chapters need air around the hairline that separates them.
+    const first = contents.sectionIndex === (book?.spine?.first?.()?.index ?? 0);
+    const inset = epubViewMode === 'single' ? 0 : first ? epubTargetTopInset : Math.max(EPUB_CHAPTER_GAP, epubTargetTopInset);
     if (!inset) {
       if (style) style.remove();
       return;
@@ -1782,7 +1955,11 @@
     const background = epubPageTheme && epubPageTheme.background ? epubPageTheme.background : '#ffffff';
     document.documentElement.style.background = background;
     document.body.style.background = background;
-    if (viewer) viewer.style.background = background;
+    if (viewer) {
+      viewer.style.background = background;
+      // Colour of the hairline between chapters in continuous scroll.
+      viewer.style.color = epubPageTheme && epubPageTheme.foreground ? epubPageTheme.foreground : '#000000';
+    }
     if (!rendition || typeof rendition.getContents !== 'function') return;
     try { rendition.getContents().forEach(applyEpubThemeToContents); } catch (error) {}
   };
@@ -1912,6 +2089,7 @@
 
     if (book.locations?.generate) {
       const activeBook=book;
+      window.PapyrusEpubReader.installFastLocations(activeBook.locations,window.ePub?.CFI);
       activeBook.locations.generate(150).then(() => {
         if (isCurrentLoad() && activeBook===book && epubLocation) {
           epubLocation.progress=activeBook.locations.percentageFromCfi(epubLocation.cfi);
@@ -1926,7 +2104,8 @@
 
   const epubScrollEdge = (activeRendition) => {
     const container = activeRendition && activeRendition.manager && activeRendition.manager.container;
-    if (!container || epubViewMode === 'single') return null;
+    // Chapters follow one another: there is no edge to pull past.
+    if (!container || epubViewMode === 'single' || activeRendition.manager.papyrusContinuous?.()) return null;
     const top = container.scrollTop <= 2;
     const bottom = container.scrollTop + container.clientHeight >= container.scrollHeight - 2;
     const section = activeRendition.manager.views && typeof activeRendition.manager.views.first === 'function'
@@ -1971,6 +2150,7 @@
     if(rendition)rendition.destroy();
     clearViewer();
     rendition = book.renderTo(viewer, window.PapyrusEpubReader.options(epubViewMode === 'single' ? 'paged' : 'chapter-scroll'));
+    if(rendition && epubViewMode !== 'single')window.PapyrusEpubReader.installContinuous(rendition);
     sendEpubDiagnostic('epub.rendition.created', diagnosticPayload);
     if (rendition && rendition.hooks && rendition.hooks.content) {
       rendition.hooks.content.register((contents) => applyEpubThemeToContents(contents));
