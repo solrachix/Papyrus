@@ -303,3 +303,31 @@ it('counts sibling positions once per parsed chapter with the same result',()=>{
  p.installFastLocations(locations,CFI);
  expect(locations.parse()).toEqual(expected);expect(slow).toBe(0);expect(CFI.prototype.position).toBe(original);
 });
+
+describe('chapters on WebKit',()=>{
+ const chapter=(body:string)=>new JSDOM(`<html xmlns="http://www.w3.org/1999/xhtml"><head><title>t</title></head><body>${body}</body></html>`,{contentType:'application/xhtml+xml'}).window.document;
+ it('takes the book code out and adds the policy before anything else, for a document or its root',()=>{
+  for(const pick of [(d:Document)=>d,(d:Document)=>d.documentElement]){
+   const doc=chapter('<script>a()</script><svg xmlns="http://www.w3.org/2000/svg" onload="b()"><script>c()</script></svg><img src="x" onerror="d()"/><iframe srcdoc="x"></iframe><a href=" java&#9;script:e()">x</a><a href="c2.xhtml">ok</a>');
+   load().disarm(pick(doc));
+   expect(doc.getElementsByTagName('*').length).toBeGreaterThan(5);
+   expect(doc.documentElement.outerHTML).not.toMatch(/<script|<iframe|onload|onerror|e\(\)/);
+   expect(doc.querySelector('a[href="c2.xhtml"]')).not.toBeNull();
+   const first=doc.getElementsByTagName('head')[0].firstElementChild!;
+   expect(first.getAttribute('http-equiv')).toBe('Content-Security-Policy');expect(first.getAttribute('content')).toContain("script-src 'none'");
+  }
+ });
+ it('only allows scripted frames on WebKit, with the filter in place',()=>{
+  const p=load(),hooks:any[]=[],book={spine:{hooks:{content:{register:(fn:any)=>hooks.push(fn)}}}};
+  expect(p.installScriptedFrames(book,'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36')).toBe(false);expect(hooks).toHaveLength(0);
+  expect(p.installScriptedFrames(book,'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148')).toBe(true);expect(hooks).toEqual([p.disarm]);
+  expect(p.installScriptedFrames({},'AppleWebKit')).toBe(false);
+ });
+});
+it('takes places and highlights from a reader that names files from the archive root',()=>{
+ const p=load(),items=[{href:'t/c1.xhtml',cfiBase:'/6/2'},{href:'t/c2.xhtml',cfiBase:'/6/4'}];
+ expect(p.placeTarget('OEBPS/t/c2.xhtml#papyrus-progress=0.5',items)).toBe('t/c2.xhtml#papyrus-progress=0.5');
+ expect(p.placeTarget('epubcfi(/6/4!/4)',items)).toBe('epubcfi(/6/4!/4)');expect(p.placeTarget('zz.xhtml#papyrus-progress=0.5',items)).toBe(null);
+ expect(p.localAnnotation({id:'a',anchor:{href:'OEBPS/t/c2.xhtml',quote:'oi'}},items)).toMatchObject({id:'a',anchor:{version:1,kind:'epub-cfi',href:'t/c2.xhtml',spineIndex:1,quote:'oi'}});
+ const own={id:'b',anchor:{cfiRange:'epubcfi(/6/2!/4)',quote:'x'}};expect(p.localAnnotation(own,items)).toBe(own);
+});
