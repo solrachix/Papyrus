@@ -1,6 +1,6 @@
 {
   "name": "@papyrus-sdk/ui-react-native",
-  "version": "0.2.51",
+  "version": "0.2.52",
   "license": "MIT",
   "keywords": [
     "papyrus",
@@ -48,9 +48,9 @@
     "react-native-svg": "^15.5.0"
   },
   "peerDependencies": {
-    "@papyrus-sdk/core": "0.2.26",
-    "@papyrus-sdk/engine-native": "0.2.30",
-    "@papyrus-sdk/types": "0.2.18",
+    "@papyrus-sdk/core": "0.2.27",
+    "@papyrus-sdk/engine-native": "0.2.31",
+    "@papyrus-sdk/types": "0.2.19",
     "@react-native-clipboard/clipboard": "^1.16.3",
     "react": ">=18.2.0 <20",
     "react-native": ">=0.81.0",
