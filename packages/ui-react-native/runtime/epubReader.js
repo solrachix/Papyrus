@@ -124,7 +124,8 @@
   // A highlight made in another reader comes with its quote and no CFI: the
   // text is found by the quote and its surroundings (resolveRange).
   function localAnnotation(annotation,items){
-    var anchor=annotation && annotation.anchor;
+    var anchor=annotation && annotation.anchor,readium=annotation && annotation.readiumLocator;
+    if(!anchor && readium && readium.text && readium.text.highlight)anchor={href:readium.href,quote:readium.text.highlight,prefix:readium.text.before,suffix:readium.text.after};
     if(!anchor || anchor.cfiRange || !anchor.quote)return annotation;
     var item=spineHref(anchor.href,items);
     if(!item)return annotation;

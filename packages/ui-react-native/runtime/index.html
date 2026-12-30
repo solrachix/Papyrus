@@ -20610,7 +20610,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   // A highlight made in another reader comes with its quote and no CFI: the
   // text is found by the quote and its surroundings (resolveRange).
   function localAnnotation(annotation,items){
-    var anchor=annotation && annotation.anchor;
+    var anchor=annotation && annotation.anchor,readium=annotation && annotation.readiumLocator;
+    if(!anchor && readium && readium.text && readium.text.highlight)anchor={href:readium.href,quote:readium.text.highlight,prefix:readium.text.before,suffix:readium.text.after};
     if(!anchor || anchor.cfiRange || !anchor.quote)return annotation;
     var item=spineHref(anchor.href,items);
     if(!item)return annotation;
@@ -23479,8 +23480,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         sendResponse(id,true,null);return;
       }
       if(kind === 'epub-go-to-location'){
-        if(currentType!=='epub' || payload.documentSessionId!==documentSessionId || !window.PapyrusEpubReader.validCfi(payload.cfi))throw new Error('Invalid EPUB location');
-        epubNavigationQueue=epubNavigationQueue.catch(()=>{}).then(()=>{if(payload.documentSessionId!==documentSessionId)return;epubResizeAnchor?.invalidate();return rendition.display(payload.cfi);});
+        const place=window.PapyrusEpubReader.validCfi(payload.cfi)?payload.cfi:/#papyrus-progress=/.test(payload.cfi||'')?window.PapyrusEpubReader.placeTarget(payload.cfi,spineItems):null;
+        if(currentType!=='epub' || payload.documentSessionId!==documentSessionId || !place)throw new Error('Invalid EPUB location');
+        epubNavigationQueue=epubNavigationQueue.catch(()=>{}).then(()=>{if(payload.documentSessionId!==documentSessionId)return;epubResizeAnchor?.invalidate();return rendition.display(place);});
         await epubNavigationQueue;sendResponse(id,true,null);return;
       }
 

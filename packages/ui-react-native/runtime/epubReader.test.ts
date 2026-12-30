@@ -329,5 +329,6 @@ it('takes places and highlights from a reader that names files from the archive 
  expect(p.placeTarget('OEBPS/t/c2.xhtml#papyrus-progress=0.5',items)).toBe('t/c2.xhtml#papyrus-progress=0.5');
  expect(p.placeTarget('epubcfi(/6/4!/4)',items)).toBe('epubcfi(/6/4!/4)');expect(p.placeTarget('zz.xhtml#papyrus-progress=0.5',items)).toBe(null);
  expect(p.localAnnotation({id:'a',anchor:{href:'OEBPS/t/c2.xhtml',quote:'oi'}},items)).toMatchObject({id:'a',anchor:{version:1,kind:'epub-cfi',href:'t/c2.xhtml',spineIndex:1,quote:'oi'}});
+ expect(p.localAnnotation({id:'r',readiumLocator:{href:'OEBPS/t/c1.xhtml',text:{before:'a ',highlight:'oi',after:' b'}}},items).anchor).toMatchObject({href:'t/c1.xhtml',quote:'oi',prefix:'a ',suffix:' b'});
  const own={id:'b',anchor:{cfiRange:'epubcfi(/6/2!/4)',quote:'x'}};expect(p.localAnnotation(own,items)).toBe(own);
 });
