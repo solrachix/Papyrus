@@ -324,7 +324,7 @@
     };
   }
   function continuous(m){
-    var run=0,loading=null,timer=null,movedAt=0,touching=false,failed={},base={};
+    var run=0,loading=null,timer=null,movedAt=0,touching=false,failed={},base={},shift=0;
     ['render','display','next','prev','clear','destroy','afterDisplayed','createView','currentLocation'].forEach(function(name){base[name]=m[name];});
     // Vertical writing and fixed layout keep one chapter at a time.
     function active(){return Boolean(m.container && m.views && !m.isPaginated && m.settings.axis==='vertical' && m.layout && m.layout.name!=='pre-paginated');}
@@ -336,6 +336,8 @@
       if(m.container.scrollTop===before)m.ignore=false;
       m.scrollTop=m.container.scrollTop;
     }
+    // The height above the reader changed, not the reader's place.
+    function hold(at,delta){setTop(at+delta);shift+=m.container.scrollTop-at;}
     function still(){return !touching && Date.now()-movedAt>=FLOW_STILL_MS;}
     function selected(view){try{var s=view.contents.window.getSelection();return Boolean(s && !s.isCollapsed);}catch(_){return false;}}
     function later(){clearTimeout(timer);timer=setTimeout(function(){timer=null;grow();},FLOW_STILL_MS+20);}
@@ -369,7 +371,7 @@
     function drop(view,above){
       var size=above?view.element.getBoundingClientRect().height:0,at=m.container.scrollTop;
       m.emit('removed',view);m.views.remove(view);
-      if(above)setTop(at-size);
+      if(above)hold(at,-size);
     }
     function grow(){
       if(loading || !active() || !m.views.length)return;
@@ -416,7 +418,7 @@
         // With only its last lines on screen, a chapter is anchored by its end.
         var above=view!==m.views.last() && (bottom<=at+1 || top<at && bottom<=at+height());
         var result=reframe.apply(view,arguments),delta=above?view.element.getBoundingClientRect().height-box.height:0;
-        if(delta)setTop(at+delta);
+        if(delta)hold(at,delta);
         return result;
       };
       return view;
@@ -452,6 +454,12 @@
     // again first. Sizes only change through resize(), which already does it.
     m.currentLocation=function(){return active()?(m.location=m.scrolledLocation()):base.currentLocation.apply(m,arguments);};
     m.papyrusContinuous=active;
+    // How far the reader moved, whatever chapters came or went above: only
+    // near the start of the book does it read as the top.
+    m.papyrusTravel=function(){
+      var at=m.container.scrollTop;
+      return !m.views.length || !m.views.first().section.prev() && at<48?at:Math.max(48,100000+at-shift);
+    };
     m.papyrusPlace=function(index){
       var view=active()?m.views.displayed().filter(function(item){return item.section.index===index;})[0]:null,size=view?view.element.getBoundingClientRect().height:0;
       return size>0?Math.max(0,Math.min(1,(m.container.scrollTop-topOf(view))/size)):null;
@@ -2536,9 +2544,12 @@
       }
       const handleScroll = event => {
         scheduleSelectionRect();
-        const offsetY = Math.max(0, Number(event && event.top) || 0);
+        // Across chapters the offset also moves when one enters or leaves above.
+        const continuous = Boolean(manager.papyrusContinuous && manager.papyrusContinuous());
+        const offsetY = Math.max(0, continuous ? manager.papyrusTravel() : Number(event && event.top) || 0);
         epubScrollDiagnostics && epubScrollDiagnostics.scroll(event);
-        if (Math.abs(offsetY-lastScrollOffset)<1) return;
+        // The app only shows or hides its controls with this: a few times a second is enough.
+        if (Math.abs(offsetY-lastScrollOffset)<(continuous && offsetY>=48 ? 24 : 1)) return;
         lastScrollOffset=offsetY;
         sendEvent('VIEWER_SCROLL',{offsetY});
       };

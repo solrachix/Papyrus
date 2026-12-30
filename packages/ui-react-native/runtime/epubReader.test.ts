@@ -285,6 +285,14 @@ describe('EPUB continuous scroll', () => {
   // Still: far chapters are closed and the text stays where it was.
   expect(s.ids()[0]).toBeGreaterThan(0);expect(s.views.length).toBeLessThan(8);
  });
+ it('reports only what the reader moved when chapters enter or leave above',async()=>{
+  const s=stack(Array(12).fill(3000),4);await s.open();const start=s.m.papyrusTravel();
+  await s.wait(300);expect(s.ids()[0]).toBeLessThan(4);expect(s.m.papyrusTravel()).toBe(start);
+  const from=s.container.scrollTop;for(let i=1;i<=40;i++){s.scroll(from+i*400);await s.wait(2);}
+  expect(s.m.papyrusTravel()).toBe(start+16000);const first=s.ids()[0];
+  await s.wait(500);expect(s.ids()[0]).toBeGreaterThan(first);expect(s.m.papyrusTravel()).toBe(start+16000);
+  const top=stack([3000,3000],0);await top.open();expect(top.m.papyrusTravel()).toBe(0);
+ });
  it('goes to a target in an open chapter without rebuilding the column',async()=>{
   const s=stack([3000,3000,3000],0);await s.open();s.scroll(1500);await s.wait(20);const open=s.views[1];
   await s.m.display(s.section(1),'epubcfi(/6/4!/4/2)');
