@@ -2,17 +2,34 @@
 
 ## Unreleased
 
+## 2026-12-30
+
 ### Added
 
+- EPUB continuous scroll (`chapter-scroll`): the whole book scrolls as one, with no button or jump between chapters. Only the chapters near the reader stay open, and the reading place holds while they come and go.
+- EPUB: a place can be `href#papyrus-progress=0.42` (a chapter and how far into it), and highlights saved by a Readium reader are drawn from their quoted text.
+- `epubLocation` in the document source opens an EPUB at a saved CFI, without showing the start of the book first.
 - "Translate" in the text selection menus of EPUB and native PDF (Android and iOS). It only shows when the host passes `onTranslateSelection` to `Viewer`; `getReaderSelectionActionOptions(locale, { translate: true })` offers the same action to other EPUB renderers. The host does the translation.
 - `getEpubVisibleParagraphs()` on the mobile engine: the whole paragraphs that touch the EPUB page on screen, in reading order, in both page and scroll modes.
 - Comics (Android and iOS): with `comicBalloonZoom`, a tap on a speech balloon enlarges it over the dimmed page, and `onTranslateComicBalloon` adds "Translate" under it. Off by default; `isComicBalloonZoomSupported()` tells whether the installed native code has it. The balloon is found on the device by one C++ finder shared by both platforms, and taps outside balloons still reach `onPageTap`.
 
 ### Fixed
 
+- EPUB on WebKit (iOS): touches and text selection work inside the chapters; scripts that come with the book stay blocked.
+- EPUB: a quick flick over a page still scrolling no longer counts as a tap.
 - Android: in continuous scroll, asking a PDF for the next or previous page (`currentPage`) always takes it there. The viewer ignored the request whenever that page was already partly on screen, so the page number advanced and the page stayed put. It now ignores only the echo of a page it has just reported itself, so finger scrolling is still not pulled back.
 - Android: switching a PDF between continuous scroll and page by page with the document open lays the pages out again and stays on the same page. Before, page by page still showed pieces of the neighbouring pages until the document was reopened, and going back to continuous scroll kept one page per screen.
 - Android: changing the PDF zoom from the host (`zoom`), such as the reading settings, keeps the point at the centre of the screen, as pinching does. Before, the scroll offset stayed the same while the pages grew, so page 10 could become page 6 with the counter still at 10.
+
+### Published packages
+
+| Package | Version |
+| --- | --- |
+| `@papyrus-sdk/types` | `0.2.19` |
+| `@papyrus-sdk/core` | `0.2.27` (no code change; follows `types`) |
+| `@papyrus-sdk/engine-native` | `0.2.31` |
+| `@papyrus-sdk/ui-react-native` | `0.2.52` (peers on the three above) |
+
 ## 2026-12-17
 
 ### Fixed
