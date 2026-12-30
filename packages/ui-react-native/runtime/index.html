@@ -20490,7 +20490,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   function options(value){return {manager:'default',flow:mode(value)==='paged'?'paginated':'scrolled-doc',spread:'none',width:'100%',height:'100%',allowScriptedContent:false};}
   function gesture(start,end,state){
     if(!start || !end || state.selected || state.interactive || state.multitouch)return null;
-    var dx=end.x-start.x,dy=end.y-start.y,elapsed=end.time-start.time;
+    // The page may slide under the finger (a scroll still running): measure on the screen.
+    var onScreen=[start.screenX,start.screenY,end.screenX,end.screenY].every(Number.isFinite);
+    var dx=onScreen?end.screenX-start.screenX:end.x-start.x,dy=onScreen?end.screenY-start.screenY:end.y-start.y,elapsed=end.time-start.time;
     if(state.mode==='paged' && Math.abs(dx)>=48 && Math.abs(dx)>Math.abs(dy)*1.5 && elapsed>=0 && elapsed<1500)return (dx<0)!==Boolean(state.rtl)?'next':'prev';
     if(elapsed>=0 && elapsed<450 && Math.hypot(dx,dy)<=12)return 'tap';
     return null;
@@ -20891,7 +20893,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   }
   function install(contents,config){
     var doc=contents.document,win=contents.window,start=null,blocked=false,edge=null,pull=null;
-    function point(e){var t=e.changedTouches&&e.changedTouches[0]||e.touches&&e.touches[0];return t?{x:t.clientX,y:t.clientY,time:Date.now()}:null;}
+    function point(e){var t=e.changedTouches&&e.changedTouches[0]||e.touches&&e.touches[0];return t?{x:t.clientX,y:t.clientY,screenX:t.screenX,screenY:t.screenY,time:Date.now()}:null;}
     function selected(){return Boolean(String(win.getSelection()||'').trim()) || config.blocked();}
     function interactive(target){return Boolean(target && target.closest && target.closest('a,button,input,textarea,select,[contenteditable="true"],[data-papyrus-overlay],[data-papyrus-ink-capture]'));}
     function showPull(next){if(next===pull || next && pull && next.direction===pull.direction && next.progress===pull.progress)return;pull=next;if(config.pull)config.pull(next);}

@@ -231,6 +231,11 @@ describe('EPUB paged turns',()=>{
  });
 });
 
+it('does not take a flick over a page still scrolling for a tap',()=>{
+ const p=load(),state={mode:'chapter-scroll'},at=(y:number,screenY:number,time:number)=>({x:50,y,screenX:50,screenY,time});
+ expect(p.gesture(at(900,600,0),at(902,240,200),state)).toBe(null);
+ expect(p.gesture(at(900,600,0),at(902,602,200),state)).toBe('tap');
+});
 describe('EPUB continuous scroll', () => {
  const HEIGHT=800;
  // One column of chapters with a scroller, enough of epub.js "default" to run on.
